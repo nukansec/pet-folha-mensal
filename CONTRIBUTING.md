@@ -67,7 +67,7 @@ npm run test:e2e
 ## 4. Estrutura
 
 - `src/config/program.ts`: dados do programa.
-- `src/app/`: layout, página principal, ícone, CSS global e rota do painel.
+- `src/app/`: layout, página principal, ícone, CSS global e rotas do painel e do login com Google.
 - `src/components/`: telas, formulários, modais e `OfficialSheet.tsx`.
 - `src/lib/`: cálculo de CH, armazenamento e migração, comprovantes, sessão do painel.
 - `scripts/verify-ui.mjs`: testes unitários; `tests/e2e/`: Playwright.
