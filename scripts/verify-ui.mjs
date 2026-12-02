@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import Module, { createRequire } from "node:module";
 import path from "node:path";
@@ -12,8 +13,14 @@ afterEach(() => {
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const load = createRequire(path.join(root, "package.json"));
 const ts = load("typescript");
+// `server-only` só existe no bundle do Next.js; aqui basta um módulo vazio.
+const serverOnlyStub = path.join(root, "scripts", "__server-only-stub__.js");
+const serverOnlyModule = new Module(serverOnlyStub);
+serverOnlyModule.loaded = true;
+Module._cache[serverOnlyStub] = serverOnlyModule;
 const originalResolve = Module._resolveFilename;
 Module._resolveFilename = function (name, ...args) {
+  if (name === "server-only") return serverOnlyStub;
   return originalResolve.call(
     this,
     name.startsWith("@/") ? path.join(root, "src", name.slice(2)) : name,
@@ -1435,4 +1442,233 @@ test("comprovação fotográfica desligada: textos não pedem anexos e o que exi
   assert.doesNotMatch(render(React.createElement(DeleteProfileModal, props(0))), /comprovante/);
   // Com comprovantes de antes (dados preservados), avisa que também saem.
   assert.match(render(React.createElement(DeleteProfileModal, props(2))), /2 comprovantes\./);
+});
+
+// Login com Google (Fase 1, só servidor). Segredos gerados em memória a cada
+// execução; ids, e-mails e tokens são fictícios.
+function withGoogleEnv(run) {
+  const env = { ...process.env };
+  const realNow = Date.now;
+  try {
+    process.env.GOOGLE_CLIENT_ID = "cliente-ficticio.apps.googleusercontent.com";
+    process.env.GOOGLE_CLIENT_SECRET = randomBytes(16).toString("hex");
+    process.env.GOOGLE_SESSION_SECRET = randomBytes(32).toString("hex");
+    delete process.env.NODE_ENV;
+    run(load("./src/lib/google-auth.ts"));
+  } finally {
+    Date.now = realNow;
+    process.env = env;
+  }
+}
+const fakeSession = {
+  refreshToken: "1//refresh-ficticio",
+  sub: "100000000000000000001",
+  email: "usuario@example.com",
+  name: "Pessoa Fictícia",
+  authAt: Math.floor(Date.now() / 1000),
+};
+
+test("sessão Google: selo AES-256-GCM faz ida e volta, com IV novo e sem texto aberto", () => {
+  withGoogleEnv((auth) => {
+    assert.equal(auth.isGoogleAuthConfigured(), true);
+    const sealed = auth.sealSession(fakeSession);
+    assert.match(sealed, /^v1\.[\w-]+\.[\w-]+\.[\w-]+$/);
+    assert.doesNotMatch(sealed, /refresh-ficticio|example\.com|Fict/);
+    assert.deepEqual(auth.openSession(sealed), fakeSession);
+    assert.notEqual(auth.sealSession(fakeSession), sealed, "IV aleatório a cada selo");
+    assert.equal(Buffer.from(sealed.split(".")[1], "base64url").length, 12);
+
+    const withPicture = { ...fakeSession, picture: "https://lh3.googleusercontent.com/a/ficticia" };
+    assert.deepEqual(auth.openSession(auth.sealSession(withPicture)), withPicture);
+    const badPicture = { ...fakeSession, picture: "https://exemplo.invalid/foto" };
+    assert.equal(auth.openSession(auth.sealSession(badPicture)), null);
+  });
+});
+
+test("sessão Google: cookie adulterado, de outro propósito, outra chave ou expirado é recusado", () => {
+  withGoogleEnv((auth) => {
+    const sealed = auth.sealSession(fakeSession);
+    const [version, iv, ciphertext, tag] = sealed.split(".");
+    const flip = (value) => (value[0] === "A" ? "B" : "A") + value.slice(1);
+    assert.equal(auth.openSession([version, iv, flip(ciphertext), tag].join(".")), null);
+    assert.equal(auth.openSession([version, flip(iv), ciphertext, tag].join(".")), null);
+    assert.equal(auth.openSession([version, iv, ciphertext, flip(tag)].join(".")), null);
+    assert.equal(auth.openSession([version, iv, ciphertext].join(".")), null);
+    assert.equal(auth.openSession([version, iv, ciphertext, tag, "extra"].join(".")), null);
+    assert.equal(auth.openSession(["v2", iv, ciphertext, tag].join(".")), null);
+    assert.equal(auth.openSession("x".repeat(5000)), null);
+    assert.equal(auth.openSession("lixo"), null);
+    assert.equal(auth.openSession(undefined), null);
+
+    // O selo do fluxo OAuth usa outra chave derivada e outro AAD: não vale como sessão.
+    const flow = auth.createOAuthFlow("http://localhost:5000/api/google/callback", true);
+    const sealedFlow = auth.sealOAuthFlow(flow);
+    assert.equal(auth.openSession(sealedFlow), null);
+    assert.equal(auth.openOAuthFlow(sealed), null);
+    assert.deepEqual(auth.openOAuthFlow(sealedFlow), flow);
+
+    const secret = process.env.GOOGLE_SESSION_SECRET;
+    process.env.GOOGLE_SESSION_SECRET = randomBytes(32).toString("hex");
+    assert.equal(auth.openSession(sealed), null, "outra chave");
+    process.env.GOOGLE_SESSION_SECRET = secret;
+    assert.deepEqual(auth.openSession(sealed), fakeSession);
+
+    const realNow = Date.now;
+    Date.now = () => realNow() + (auth.GOOGLE_OAUTH_FLOW_MAX_AGE_SECONDS + 1) * 1000;
+    assert.equal(auth.openOAuthFlow(sealedFlow), null, "fluxo OAuth vence em 10 min");
+    assert.deepEqual(auth.openSession(sealed), fakeSession);
+    Date.now = () => realNow() + (auth.GOOGLE_SESSION_MAX_AGE_SECONDS + 1) * 1000;
+    assert.equal(auth.openSession(sealed), null, "sessão vence em 180 dias");
+    Date.now = realNow;
+
+    // Renovar o cookie não estende a sessão além de 365 dias desde o login.
+    const day = 24 * 60 * 60;
+    const now = Math.floor(realNow() / 1000);
+    const old = auth.sealSession({ ...fakeSession, authAt: now - auth.GOOGLE_SESSION_ABSOLUTE_MAX_SECONDS - 1 });
+    assert.equal(auth.openSession(old), null, "teto absoluto");
+    const recent = { ...fakeSession, authAt: now - 364 * day };
+    assert.deepEqual(auth.openSession(auth.sealSession(recent)), recent);
+    assert.equal(auth.openSession(auth.sealSession({ ...fakeSession, authAt: now + day })), null, "login no futuro");
+    const withoutAuthAt = { ...fakeSession };
+    delete withoutAuthAt.authAt;
+    assert.equal(auth.openSession(auth.sealSession(withoutAuthAt)), null, "sem momento do login");
+  });
+});
+
+test("sessão Google: segredo ausente ou com menos de 32 bytes falha fechado", () => {
+  withGoogleEnv((auth) => {
+    const sealed = auth.sealSession(fakeSession);
+    for (const secret of [undefined, "", "   ", "a".repeat(31)]) {
+      if (secret === undefined) delete process.env.GOOGLE_SESSION_SECRET;
+      else process.env.GOOGLE_SESSION_SECRET = secret;
+      assert.equal(auth.isGoogleAuthConfigured(), false);
+      assert.equal(auth.sealSession(fakeSession), null);
+      assert.equal(auth.openSession(sealed), null);
+      const flow = auth.createOAuthFlow("http://localhost:5000/api/google/callback", true);
+      assert.equal(auth.buildAuthorizationUrl(flow, "consent"), null);
+    }
+    process.env.GOOGLE_SESSION_SECRET = randomBytes(32).toString("hex");
+    delete process.env.GOOGLE_CLIENT_SECRET;
+    assert.equal(auth.isGoogleAuthConfigured(), false, "sem client secret também não configura");
+  });
+});
+
+test("login Google: PKCE S256, state e nonce aleatórios e URL de autorização com escopo mínimo", () => {
+  withGoogleEnv((auth) => {
+    // Vetor do RFC 7636, apêndice B.
+    assert.equal(
+      auth.createCodeChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+      "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+    );
+    const redirectUri = "http://localhost:5000/api/google/callback";
+    const flow = auth.createOAuthFlow(redirectUri, true);
+    // 32 bytes em base64url = 43 caracteres, o mínimo do RFC 7636 para o verifier.
+    for (const value of [flow.codeVerifier, flow.state, flow.nonce]) {
+      assert.match(value, /^[A-Za-z0-9_-]{43}$/);
+    }
+    assert.equal(new Set([flow.codeVerifier, flow.state, flow.nonce]).size, 3);
+    assert.notEqual(auth.createOAuthFlow(redirectUri, true).state, flow.state);
+
+    const url = new URL(auth.buildAuthorizationUrl(flow, "consent"));
+    assert.equal(url.origin + url.pathname, "https://accounts.google.com/o/oauth2/v2/auth");
+    const params = url.searchParams;
+    assert.equal(params.get("client_id"), process.env.GOOGLE_CLIENT_ID);
+    assert.equal(params.get("redirect_uri"), redirectUri);
+    assert.equal(params.get("response_type"), "code");
+    assert.equal(params.get("code_challenge_method"), "S256");
+    assert.equal(params.get("code_challenge"), auth.createCodeChallenge(flow.codeVerifier));
+    assert.equal(params.get("state"), flow.state);
+    assert.equal(params.get("nonce"), flow.nonce);
+    assert.equal(params.get("access_type"), "offline");
+    assert.equal(params.get("prompt"), "consent");
+    assert.equal(params.get("scope"), "openid email profile https://www.googleapis.com/auth/drive.file");
+    assert.equal(params.has("code_verifier"), false, "o verifier nunca sai na URL");
+    assert.equal(params.has("client_secret"), false);
+  });
+});
+
+test("login Google: state confere em tempo constante e o redirect_uri só sai de origem permitida", () => {
+  withGoogleEnv((auth) => {
+    const flow = auth.createOAuthFlow("http://localhost:5000/api/google/callback", true);
+    assert.equal(auth.safeEqual(flow.state, flow.state), true);
+    assert.equal(auth.safeEqual(flow.state, flow.state.slice(0, -1) + "x"), false);
+    assert.equal(auth.safeEqual(flow.state, flow.state.slice(1)), false);
+    assert.equal(auth.safeEqual(flow.state, ""), false);
+
+    const { PROGRAM } = load("./src/config/program.ts");
+    const site = new URL(PROGRAM.links.site).origin;
+    assert.equal(auth.callbackUriFor(site), `${site}/api/google/callback`);
+    assert.equal(auth.callbackUriFor("http://localhost:5000"), "http://localhost:5000/api/google/callback");
+    assert.equal(auth.isAllowedAppOrigin("http://127.0.0.1:5013"), true);
+    for (const origin of [
+      "https://exemplo.invalid",
+      `${site}.exemplo.invalid`,
+      "https://usuario:senha@localhost",
+      "http://localhost:5000/caminho",
+      "javascript:alert(1)",
+      "",
+    ]) {
+      assert.equal(auth.isAllowedAppOrigin(origin), false, origin);
+      assert.equal(auth.callbackUriFor(origin), null, origin);
+    }
+    process.env.NODE_ENV = "production";
+    assert.equal(auth.isAllowedAppOrigin("http://localhost:5000"), false, "localhost fora em produção");
+    assert.equal(auth.isAllowedAppOrigin(site), true);
+  });
+});
+
+test("login Google: id_token confere aud, azp, iss, exp, iat e nonce e usa o sub", () => {
+  withGoogleEnv((auth) => {
+    const flow = auth.createOAuthFlow("http://localhost:5000/api/google/callback", true);
+    const now = Math.floor(Date.now() / 1000);
+    const idToken = (claims) =>
+      ["e30", Buffer.from(JSON.stringify(claims)).toString("base64url"), "assinatura"].join(".");
+    const valid = {
+      aud: process.env.GOOGLE_CLIENT_ID,
+      iss: "https://accounts.google.com",
+      exp: now + 3600,
+      iat: now,
+      nonce: flow.nonce,
+      sub: fakeSession.sub,
+      email: fakeSession.email,
+      name: fakeSession.name,
+    };
+    const identity = { sub: fakeSession.sub, email: fakeSession.email, name: fakeSession.name };
+    assert.deepEqual(auth.verifyIdToken(idToken(valid), flow.nonce), identity);
+    assert.deepEqual(auth.verifyIdToken(idToken({ ...valid, iss: "accounts.google.com" }), flow.nonce), identity);
+    assert.deepEqual(
+      auth.verifyIdToken(idToken({ ...valid, aud: [valid.aud, "outro"], azp: valid.aud }), flow.nonce),
+      identity,
+    );
+    // Sem e-mail o login continua: o identificador é o sub.
+    assert.equal(auth.verifyIdToken(idToken({ ...valid, email: undefined }), flow.nonce).sub, fakeSession.sub);
+
+    const invalid = {
+      "aud de outro cliente": { aud: "outro-cliente" },
+      "aud ausente": { aud: undefined },
+      "aud múltiplo sem azp": { aud: [valid.aud, "outro"] },
+      "azp de outro cliente": { aud: [valid.aud, "outro"], azp: "outro" },
+      "iss falso": { iss: "https://exemplo.invalid" },
+      "iss ausente": { iss: undefined },
+      "exp vencido": { exp: now - 3600 },
+      "exp ausente": { exp: undefined },
+      "iat no futuro": { iat: now + 3600 },
+      "nonce de outro fluxo": { nonce: "outro" },
+      "nonce ausente": { nonce: undefined },
+      "sub vazio": { sub: "" },
+      "sub ausente": { sub: undefined },
+    };
+    for (const [reason, override] of Object.entries(invalid)) {
+      assert.equal(auth.verifyIdToken(idToken({ ...valid, ...override }), flow.nonce), null, reason);
+    }
+    assert.equal(auth.verifyIdToken("nao.e.jwt.valido", flow.nonce), null);
+    assert.equal(auth.verifyIdToken("a.!!!.c", flow.nonce), null);
+
+    const picture = "https://lh3.googleusercontent.com/a/ficticia";
+    assert.equal(auth.verifyIdToken(idToken({ ...valid, picture }), flow.nonce).picture, picture);
+    assert.equal(
+      auth.verifyIdToken(idToken({ ...valid, picture: "http://lh3.googleusercontent.com/a/x" }), flow.nonce).picture,
+      undefined,
+    );
+  });
 });
