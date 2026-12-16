@@ -1446,19 +1446,31 @@ test("comprovação fotográfica desligada: textos não pedem anexos e o que exi
 
 // Login com Google (Fase 1, só servidor). Segredos gerados em memória a cada
 // execução; ids, e-mails e tokens são fictícios.
+// Aceita função síncrona ou assíncrona; restaura env, relógio e fetch no fim.
 function withGoogleEnv(run) {
   const env = { ...process.env };
   const realNow = Date.now;
+  const realFetch = globalThis.fetch;
+  const restore = () => {
+    Date.now = realNow;
+    globalThis.fetch = realFetch;
+    process.env = env;
+  };
+  let result;
   try {
     process.env.GOOGLE_CLIENT_ID = "cliente-ficticio.apps.googleusercontent.com";
     process.env.GOOGLE_CLIENT_SECRET = randomBytes(16).toString("hex");
     process.env.GOOGLE_SESSION_SECRET = randomBytes(32).toString("hex");
+    process.env.GOOGLE_REDIRECT_ORIGIN = "http://localhost:5000";
     delete process.env.NODE_ENV;
-    run(load("./src/lib/google-auth.ts"));
-  } finally {
-    Date.now = realNow;
-    process.env = env;
+    result = run(load("./src/lib/google-auth.ts"));
+  } catch (error) {
+    restore();
+    throw error;
   }
+  if (result && typeof result.then === "function") return result.finally(restore);
+  restore();
+  return result;
 }
 const fakeSession = {
   refreshToken: "1//refresh-ficticio",
@@ -1548,6 +1560,10 @@ test("sessão Google: segredo ausente ou com menos de 32 bytes falha fechado", (
       assert.equal(auth.buildAuthorizationUrl(flow, "consent"), null);
     }
     process.env.GOOGLE_SESSION_SECRET = randomBytes(32).toString("hex");
+    assert.equal(auth.isGoogleAuthConfigured(), true);
+    delete process.env.GOOGLE_REDIRECT_ORIGIN;
+    assert.equal(auth.isGoogleAuthConfigured(), false, "sem GOOGLE_REDIRECT_ORIGIN não configura");
+    process.env.GOOGLE_REDIRECT_ORIGIN = "http://localhost:5000";
     delete process.env.GOOGLE_CLIENT_SECRET;
     assert.equal(auth.isGoogleAuthConfigured(), false, "sem client secret também não configura");
   });
@@ -1587,33 +1603,68 @@ test("login Google: PKCE S256, state e nonce aleatórios e URL de autorização 
   });
 });
 
-test("login Google: state confere em tempo constante e o redirect_uri só sai de origem permitida", () => {
+test("login Google: state confere em tempo constante", () => {
   withGoogleEnv((auth) => {
     const flow = auth.createOAuthFlow("http://localhost:5000/api/google/callback", true);
     assert.equal(auth.safeEqual(flow.state, flow.state), true);
     assert.equal(auth.safeEqual(flow.state, flow.state.slice(0, -1) + "x"), false);
     assert.equal(auth.safeEqual(flow.state, flow.state.slice(1)), false);
     assert.equal(auth.safeEqual(flow.state, ""), false);
+  });
+});
 
-    const { PROGRAM } = load("./src/config/program.ts");
-    const site = new URL(PROGRAM.links.site).origin;
-    assert.equal(auth.callbackUriFor(site), `${site}/api/google/callback`);
-    assert.equal(auth.callbackUriFor("http://localhost:5000"), "http://localhost:5000/api/google/callback");
-    assert.equal(auth.isAllowedAppOrigin("http://127.0.0.1:5013"), true);
+test("login Google: redirect_uri sai só de GOOGLE_REDIRECT_ORIGIN, nunca da requisição", () => {
+  withGoogleEnv((auth) => {
+    assert.equal(auth.getRedirectOrigin(), "http://localhost:5000");
+    assert.equal(auth.getCallbackUri(), "http://localhost:5000/api/google/callback");
+    assert.equal(auth.isAllowedAppOrigin("http://localhost:5000"), true);
     for (const origin of [
+      "http://127.0.0.1:5000",
+      "http://localhost:5001",
+      "https://localhost:5000",
       "https://exemplo.invalid",
-      `${site}.exemplo.invalid`,
-      "https://usuario:senha@localhost",
-      "http://localhost:5000/caminho",
-      "javascript:alert(1)",
+      "http://localhost:5000.exemplo.invalid",
       "",
     ]) {
       assert.equal(auth.isAllowedAppOrigin(origin), false, origin);
-      assert.equal(auth.callbackUriFor(origin), null, origin);
     }
+
+    // Valores malformados contam como ausentes: login desligado.
+    for (const value of [
+      "",
+      "   ",
+      "http://localhost:5000/",
+      "https://app.exemplo.invalid/",
+      "https://app.exemplo.invalid/caminho",
+      "https://usuario:senha@app.exemplo.invalid",
+      "http://app.exemplo.invalid",
+      "ftp://localhost",
+      "javascript:alert(1)",
+      "nao-e-url",
+    ]) {
+      process.env.GOOGLE_REDIRECT_ORIGIN = value;
+      assert.equal(auth.getRedirectOrigin(), null, value);
+      assert.equal(auth.getCallbackUri(), null, value);
+      assert.equal(auth.isAllowedAppOrigin("http://localhost:5000"), false, value);
+      assert.equal(auth.isGoogleAuthConfigured(), false, value);
+    }
+    delete process.env.GOOGLE_REDIRECT_ORIGIN;
+    assert.equal(auth.getRedirectOrigin(), null);
+
+    // Fora de produção: https qualquer ou http só em loopback.
+    for (const value of ["http://127.0.0.1:5013", "http://[::1]:5000", "https://app.exemplo.invalid"]) {
+      process.env.GOOGLE_REDIRECT_ORIGIN = value;
+      assert.equal(auth.getRedirectOrigin(), value, value);
+    }
+
+    // Em produção: só https e nunca loopback.
     process.env.NODE_ENV = "production";
-    assert.equal(auth.isAllowedAppOrigin("http://localhost:5000"), false, "localhost fora em produção");
-    assert.equal(auth.isAllowedAppOrigin(site), true);
+    for (const value of ["http://localhost:5000", "https://localhost", "http://app.exemplo.invalid"]) {
+      process.env.GOOGLE_REDIRECT_ORIGIN = value;
+      assert.equal(auth.getRedirectOrigin(), null, `produção: ${value}`);
+    }
+    process.env.GOOGLE_REDIRECT_ORIGIN = "https://app.exemplo.invalid";
+    assert.equal(auth.getCallbackUri(), "https://app.exemplo.invalid/api/google/callback");
   });
 });
 
@@ -1670,5 +1721,202 @@ test("login Google: id_token confere aud, azp, iss, exp, iat e nonce e usa o sub
       auth.verifyIdToken(idToken({ ...valid, picture: "http://lh3.googleusercontent.com/a/x" }), flow.nonce).picture,
       undefined,
     );
+  });
+});
+
+// Rotas /api/google/* chamadas direto, com o fetch do Google simulado: nenhuma
+// chamada real sai daqui. Cobre o caminho feliz do callback, que o e2e não
+// alcança sem um Google de verdade.
+const { NextRequest } = load("next/server");
+const ORIGIN = "http://localhost:5000";
+const TOKEN_URL = "https://oauth2.googleapis.com/token";
+
+function setCookies(response) {
+  return response.headers.getSetCookie();
+}
+function cookieValue(response, name) {
+  const header = setCookies(response).find((value) => value.startsWith(`${name}=`));
+  return header ? header.slice(name.length + 1).split(";")[0] : undefined;
+}
+function fakeIdToken(claims) {
+  return ["e30", Buffer.from(JSON.stringify(claims)).toString("base64url"), "assinatura"].join(".");
+}
+function jsonResponse(body, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+// Registra as chamadas e responde com o que cada teste definir.
+function mockGoogle(handler) {
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const call = { url: String(url), body: new URLSearchParams(String(init.body ?? "")) };
+    calls.push(call);
+    return handler(call);
+  };
+  return calls;
+}
+async function startLogin(cookie) {
+  const { GET } = load("./src/app/api/google/login/route.ts");
+  const headers = cookie ? { cookie } : {};
+  const response = await GET(new NextRequest(`${ORIGIN}/api/google/login`, { headers }));
+  return { response, flowCookie: cookieValue(response, "pet_google_oauth") };
+}
+async function callCallback(query, flowCookie, extraCookie = "") {
+  const { GET } = load("./src/app/api/google/callback/route.ts");
+  const cookie = [flowCookie && `pet_google_oauth=${flowCookie}`, extraCookie].filter(Boolean).join("; ");
+  return GET(new NextRequest(`${ORIGIN}/api/google/callback?${query}`, { headers: cookie ? { cookie } : {} }));
+}
+function validTokens(auth, flow, overrides = {}) {
+  const now = Math.floor(Date.now() / 1000);
+  return {
+    access_token: "ya29.acesso-ficticio",
+    expires_in: 3599,
+    refresh_token: "1//refresh-ficticio",
+    scope: "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/drive.file",
+    id_token: fakeIdToken({
+      aud: process.env.GOOGLE_CLIENT_ID,
+      iss: "https://accounts.google.com",
+      exp: now + 3600,
+      iat: now,
+      nonce: flow.nonce,
+      sub: fakeSession.sub,
+      email: fakeSession.email,
+      name: fakeSession.name,
+    }),
+    ...overrides,
+  };
+}
+
+test("rota login: origem diferente da configurada ou env ausente não chega ao Google", async () => {
+  await withGoogleEnv(async () => {
+    const calls = mockGoogle(() => jsonResponse({}));
+    const { GET } = load("./src/app/api/google/login/route.ts");
+
+    const ok = await GET(new NextRequest(`${ORIGIN}/api/google/login`));
+    assert.equal(ok.status, 303);
+    const location = new URL(ok.headers.get("location"));
+    assert.equal(location.searchParams.get("redirect_uri"), `${ORIGIN}/api/google/callback`);
+
+    // (O NextURL troca 127.0.0.1 por localhost; outra porta basta para testar.)
+    for (const url of [
+      "http://localhost:5001/api/google/login",
+      "https://previa-git-ramo.exemplo.invalid/api/google/login",
+    ]) {
+      const response = await GET(new NextRequest(url));
+      assert.equal(response.headers.get("location"), "/?login=erro&motivo=configuracao", url);
+      assert.equal(cookieValue(response, "pet_google_oauth"), undefined, url);
+    }
+
+    delete process.env.GOOGLE_REDIRECT_ORIGIN;
+    const off = await GET(new NextRequest(`${ORIGIN}/api/google/login`));
+    assert.equal(off.headers.get("location"), "/?login=erro&motivo=configuracao");
+    assert.equal(calls.length, 0, "nenhuma chamada ao Google");
+  });
+});
+
+test("rota callback: troca o código com PKCE, valida o id_token e sela a sessão", async () => {
+  await withGoogleEnv(async (auth) => {
+    const { flowCookie } = await startLogin();
+    const flow = auth.openOAuthFlow(flowCookie);
+    const calls = mockGoogle(() => jsonResponse(validTokens(auth, flow)));
+
+    const response = await callCallback(`state=${flow.state}&code=codigo-ficticio`, flowCookie);
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get("location"), "/");
+    assert.equal(response.headers.get("cache-control"), "no-store, max-age=0");
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, TOKEN_URL);
+    assert.equal(calls[0].body.get("grant_type"), "authorization_code");
+    assert.equal(calls[0].body.get("code"), "codigo-ficticio");
+    assert.equal(calls[0].body.get("code_verifier"), flow.codeVerifier);
+    assert.equal(calls[0].body.get("redirect_uri"), `${ORIGIN}/api/google/callback`);
+
+    const session = auth.openSession(cookieValue(response, "pet_google"));
+    assert.equal(session.sub, fakeSession.sub);
+    assert.equal(session.refreshToken, "1//refresh-ficticio");
+    assert.equal(cookieValue(response, "pet_google_oauth"), "", "cookie do fluxo apagado");
+    const sessionHeader = setCookies(response).find((value) => value.startsWith("pet_google="));
+    assert.match(sessionHeader, /HttpOnly/i);
+    assert.match(sessionHeader, /SameSite=lax/i);
+    assert.doesNotMatch(sessionHeader, /refresh-ficticio|example\.com/);
+  });
+});
+
+test("rota callback: cada falha apaga o fluxo e não cria sessão", async () => {
+  await withGoogleEnv(async (auth) => {
+    const cases = [
+      ["Google recusa a troca", () => jsonResponse({ error: "invalid_grant" }, 400), "troca"],
+      ["Google fora do ar", () => { throw new Error("rede"); }, "troca"],
+      ["sem id_token", (flow) => jsonResponse(validTokens(auth, flow, { id_token: undefined })), "troca"],
+      [
+        "nonce de outro fluxo",
+        (flow) => jsonResponse(validTokens(auth, { ...flow, nonce: "outro" })),
+        "troca",
+      ],
+      [
+        "Drive desmarcado no consentimento",
+        (flow) => jsonResponse(validTokens(auth, flow, { scope: "openid email profile" })),
+        "permissao",
+      ],
+    ];
+    for (const [reason, reply, motivo] of cases) {
+      const { flowCookie } = await startLogin();
+      const flow = auth.openOAuthFlow(flowCookie);
+      mockGoogle(() => reply(flow));
+      const response = await callCallback(`state=${flow.state}&code=codigo-ficticio`, flowCookie);
+      assert.equal(response.headers.get("location"), `/?login=erro&motivo=${motivo}`, reason);
+      assert.equal(cookieValue(response, "pet_google"), undefined, reason);
+      assert.equal(cookieValue(response, "pet_google_oauth"), "", reason);
+    }
+
+    // Erro do Google só é lido depois do state; state errado nem chama o Google.
+    const { flowCookie } = await startLogin();
+    const flow = auth.openOAuthFlow(flowCookie);
+    const calls = mockGoogle(() => jsonResponse(validTokens(auth, flow)));
+    const denied = await callCallback(`state=${flow.state}&error=access_denied`, flowCookie);
+    assert.equal(denied.headers.get("location"), "/?login=erro&motivo=negado");
+    const forged = await callCallback("state=forjado&error=access_denied", flowCookie);
+    assert.equal(forged.headers.get("location"), "/?login=erro&motivo=estado");
+    assert.equal(calls.length, 0);
+
+    // GOOGLE_REDIRECT_ORIGIN trocada no meio do login: o fluxo antigo não vale.
+    process.env.GOOGLE_REDIRECT_ORIGIN = "http://localhost:5001";
+    const moved = await callCallback(`state=${flow.state}&code=codigo-ficticio`, flowCookie);
+    assert.equal(moved.headers.get("location"), "/?login=erro&motivo=configuracao");
+    assert.equal(calls.length, 0);
+  });
+});
+
+test("rota token: renova o access token e, com invalid_grant, apaga a sessão", async () => {
+  await withGoogleEnv(async (auth) => {
+    const { POST } = load("./src/app/api/google/token/route.ts");
+    const sealed = auth.sealSession(fakeSession);
+    const request = () =>
+      new NextRequest(`${ORIGIN}/api/google/token`, {
+        method: "POST",
+        headers: { origin: ORIGIN, "sec-fetch-site": "same-origin", cookie: `pet_google=${sealed}` },
+      });
+
+    const calls = mockGoogle(() => jsonResponse({ access_token: "ya29.acesso-ficticio", expires_in: 3599 }));
+    const ok = await POST(request());
+    assert.equal(ok.status, 200);
+    const body = await ok.json();
+    assert.equal(body.accessToken, "ya29.acesso-ficticio");
+    assert.equal(typeof body.expiresAt, "number");
+    assert.equal(Object.hasOwn(body, "refreshToken"), false, "refresh token nunca vai ao navegador");
+    assert.equal(calls[0].body.get("grant_type"), "refresh_token");
+    assert.equal(calls[0].body.get("refresh_token"), fakeSession.refreshToken);
+    assert.ok(cookieValue(ok, "pet_google"), "cookie renovado");
+
+    mockGoogle(() => jsonResponse({ error: "invalid_grant" }, 400));
+    const revoked = await POST(request());
+    assert.equal(revoked.status, 401);
+    assert.equal((await revoked.json()).reconnect, true);
+    assert.equal(cookieValue(revoked, "pet_google"), "");
+
+    mockGoogle(() => jsonResponse({ error: "server_error" }, 500));
+    const down = await POST(request());
+    assert.equal(down.status, 502);
+    assert.equal(cookieValue(down, "pet_google"), undefined, "falha passageira mantém a sessão");
   });
 });
