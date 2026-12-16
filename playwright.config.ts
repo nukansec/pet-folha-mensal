@@ -8,6 +8,7 @@ const googleTestEnv = {
   GOOGLE_CLIENT_ID: "cliente-e2e.apps.googleusercontent.com",
   GOOGLE_CLIENT_SECRET: randomBytes(16).toString("hex"),
   GOOGLE_SESSION_SECRET: randomBytes(32).toString("hex"),
+  GOOGLE_REDIRECT_ORIGIN: "http://127.0.0.1:5013",
 };
 
 export default defineConfig({

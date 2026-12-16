@@ -34,8 +34,8 @@ export function redirect(path: string) {
 
 // Origem que o navegador usou: protocolo da URL e o Host recebido. O
 // request.nextUrl do next dev troca 127.0.0.1 por localhost, e o cookie do fluxo
-// não atravessa de um host para o outro. Quem usa a origem para montar o
-// redirect_uri passa por callbackUriFor, que só aceita origens permitidas.
+// não atravessa de um host para o outro. Serve só para comparar com origens
+// esperadas; o redirect_uri vem sempre de GOOGLE_REDIRECT_ORIGIN.
 export function requestOrigin(request: NextRequest): string {
   const host = request.headers.get('host');
   if (!host) return request.nextUrl.origin;

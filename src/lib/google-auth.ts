@@ -8,7 +8,6 @@ import {
   randomBytes,
   timingSafeEqual
 } from 'node:crypto';
-import { PROGRAM } from '@/config/program';
 
 // Login com Google sem banco de dados: o refresh token fica criptografado
 // (AES-256-GCM) num cookie HttpOnly do próprio navegador. O servidor só troca
@@ -97,7 +96,7 @@ function getConfiguration(): GoogleConfiguration | null {
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
 
-  if (!clientId || !clientSecret || !getSessionSecret()) return null;
+  if (!clientId || !clientSecret || !getSessionSecret() || !getRedirectOrigin()) return null;
   return { clientId, clientSecret };
 }
 
@@ -106,36 +105,47 @@ export function isGoogleAuthConfigured(): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Origens permitidas para o redirect_uri
+// Origem fixa do redirect_uri (GOOGLE_REDIRECT_ORIGIN)
 // ---------------------------------------------------------------------------
 
 const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 const GOOGLE_CALLBACK_PATH = '/api/google/callback';
 
-// A origem da requisição vem do cabeçalho Host (ou X-Forwarded-Host atrás de
-// proxy). Em vez de confiar nela, só aceitamos o endereço de produção da config
-// e, fora de produção, localhost. O Google também recusa redirect_uri não
-// cadastrado; esta lista é a primeira barreira, no nosso lado.
-export function isAllowedAppOrigin(origin: string): boolean {
+// O redirect_uri nunca é montado a partir da requisição (Host ou
+// X-Forwarded-Host, que vêm do cliente ou do proxy). Ele sai de uma única origem
+// configurada: https em produção; http só para localhost fora de produção. Valor
+// com caminho, barra final, usuário/senha ou protocolo errado conta como
+// ausente, e sem ele o login fica desligado (falha fechada).
+export function getRedirectOrigin(): string | null {
+  const value = process.env.GOOGLE_REDIRECT_ORIGIN?.trim();
+  if (!value) return null;
+
   let url: URL;
   try {
-    url = new URL(origin);
+    url = new URL(value);
   } catch {
-    return false;
+    return null;
   }
-  if (url.origin !== origin || url.username || url.password) return false;
+  if (url.origin !== value || url.username || url.password) return null;
 
-  if (url.origin === new URL(PROGRAM.links.site).origin) return true;
-
-  return (
-    process.env.NODE_ENV !== 'production' &&
-    (url.protocol === 'http:' || url.protocol === 'https:') &&
-    LOOPBACK_HOSTNAMES.has(url.hostname)
-  );
+  const loopback = LOOPBACK_HOSTNAMES.has(url.hostname);
+  if (process.env.NODE_ENV === 'production') {
+    return url.protocol === 'https:' && !loopback ? url.origin : null;
+  }
+  return url.protocol === 'https:' || (url.protocol === 'http:' && loopback) ? url.origin : null;
 }
 
-export function callbackUriFor(origin: string): string | null {
-  return isAllowedAppOrigin(origin) ? new URL(GOOGLE_CALLBACK_PATH, origin).toString() : null;
+export function getCallbackUri(): string | null {
+  const origin = getRedirectOrigin();
+  return origin ? `${origin}${GOOGLE_CALLBACK_PATH}` : null;
+}
+
+// O cookie do fluxo OAuth é gravado no host em que a pessoa está e só volta se
+// o callback cair nesse mesmo host. Por isso o login só começa quando a origem
+// da requisição é a configurada (pré-visualizações da Vercel ficam sem login).
+export function isAllowedAppOrigin(origin: string): boolean {
+  const expected = getRedirectOrigin();
+  return expected !== null && origin === expected;
 }
 
 export function safeEqual(left: string, right: string): boolean {

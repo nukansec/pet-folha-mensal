@@ -3,8 +3,9 @@ import {
   GOOGLE_OAUTH_FLOW_MAX_AGE_SECONDS,
   GOOGLE_SESSION_COOKIE,
   buildAuthorizationUrl,
-  callbackUriFor,
   createOAuthFlow,
+  getCallbackUri,
+  isAllowedAppOrigin,
   openSession,
   sealOAuthFlow
 } from '@/lib/google-auth';
@@ -20,9 +21,12 @@ export async function GET(request: NextRequest) {
     request.nextUrl.searchParams.get('prompt') === 'consent' ||
     !openSession(request.cookies.get(GOOGLE_SESSION_COOKIE)?.value);
 
-  // Origem fora da lista (Host inesperado) não vira redirect_uri.
-  const redirectUri = callbackUriFor(requestOrigin(request));
-  if (!redirectUri) return redirect('/?login=erro&motivo=origem');
+  // redirect_uri fixo (GOOGLE_REDIRECT_ORIGIN). Fora dessa origem não há login:
+  // o cookie do fluxo não chegaria ao callback.
+  const redirectUri = getCallbackUri();
+  if (!redirectUri || !isAllowedAppOrigin(requestOrigin(request))) {
+    return redirect('/?login=erro&motivo=configuracao');
+  }
 
   const flow = createOAuthFlow(redirectUri, forcedConsent);
   const authorizationUrl = buildAuthorizationUrl(flow, forcedConsent ? 'consent' : 'select_account');

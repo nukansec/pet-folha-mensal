@@ -4,6 +4,7 @@ import {
   GOOGLE_OAUTH_FLOW_COOKIE,
   GOOGLE_SESSION_COOKIE,
   exchangeAuthorizationCode,
+  getCallbackUri,
   isGoogleAuthConfigured,
   newSessionAuthAt,
   openOAuthFlow,
@@ -35,6 +36,8 @@ export async function GET(request: NextRequest) {
 
   // O state é conferido antes de qualquer outro parâmetro (inclusive "error").
   if (!flow || !state || !safeEqual(state, flow.state)) return fail('estado');
+  // Fluxo iniciado com outra origem configurada (env trocada no meio do login).
+  if (flow.redirectUri !== getCallbackUri()) return fail('configuracao');
   const oauthError = params.get('error');
   if (oauthError) return fail(oauthError === 'access_denied' ? 'negado' : 'troca');
 
