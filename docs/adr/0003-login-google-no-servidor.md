@@ -2,6 +2,10 @@
 
 - **Data:** 02/12/2026
 - **Status:** aceita (Fase 1: só servidor)
+- **Referência no projeto original:** `vvvvvdal/pet-folha-mensal`, commits
+  `84d38f5` (servidor) e `04ed590` (foto da conta), conferidos contra
+  `upstream/main` em `6468c01`. Portado à mão, sem merge; correções futuras de lá
+  também vêm à mão.
 
 ## Contexto
 
@@ -42,10 +46,17 @@ direto para a API do Drive, não passa pelo servidor) e repositório público.
   (GET, devolve só dados de exibição), `token` e `logout` (só POST, com checagem
   de `Origin` e `Sec-Fetch-Site`; sem nenhum dos dois, recusa). `token` devolve um access token curto ao
   navegador; `invalid_grant` apaga o cookie e responde 401.
-- **`redirect_uri` só de origem permitida.** A origem vem do cabeçalho `Host`,
-  que um proxy mal configurado pode repassar. Só aceitamos o endereço de
-  `PROGRAM.links.site` e, fora de produção, `localhost`/`127.0.0.1`. Os
-  redirecionamentos internos usam `Location` relativo.
+- **`redirect_uri` fixo em `GOOGLE_REDIRECT_ORIGIN`.** O projeto original monta
+  o `redirect_uri` com a origem da requisição, que vem do cabeçalho `Host` (ou
+  `X-Forwarded-Host`) e varia entre os deployments da Vercel. Aqui ele sai só da
+  variável: uma origem `https` em produção (sem `localhost`) ou `http` em
+  loopback fora de produção, sem caminho nem barra final; valor malformado
+  desliga o login. O `login` só começa quando a origem da requisição é essa
+  mesma (senão o cookie do fluxo não voltaria no callback) e o `callback`
+  recusa um fluxo iniciado com outra origem. Variável em vez de
+  `PROGRAM.links.site` para que cada ambiente (produção, computador, testes)
+  declare a sua sem mudar código. Os redirecionamentos internos usam
+  `Location` relativo.
 - **Escopo mínimo:** `openid email profile` e
   `https://www.googleapis.com/auth/drive.file` (só arquivos que o próprio app
   criar no Drive).

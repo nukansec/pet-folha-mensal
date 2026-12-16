@@ -118,7 +118,8 @@ cliente (PDF.js para PDFs) e entram como páginas depois da folha.
   `src/app/api/google/*` fazem o fluxo de código com PKCE, guardam o refresh
   token cifrado (AES-256-GCM) num cookie `HttpOnly` e entregam access tokens
   curtos por `POST /api/google/token`. Sem `GOOGLE_CLIENT_ID`,
-  `GOOGLE_CLIENT_SECRET` e `GOOGLE_SESSION_SECRET`, fica desligado. Nenhum
+  `GOOGLE_CLIENT_SECRET`, `GOOGLE_SESSION_SECRET` e `GOOGLE_REDIRECT_ORIGIN`
+  (origem fixa do `redirect_uri`), fica desligado. Nenhum
   registro passa pelo servidor. A interface ainda não usa essas rotas; a
   sincronização com o Drive (Fase 2) e a interface (Fase 3) estão pendentes.
   Decisão: [ADR 0003](adr/0003-login-google-no-servidor.md).
