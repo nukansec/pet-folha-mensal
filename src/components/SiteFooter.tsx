@@ -59,6 +59,9 @@ export function SiteFooter({
             >
               Modelo em branco
             </a>
+            <a href="/privacidade" title="Como o app usa seus dados e a conta Google">
+              Privacidade
+            </a>
             <button type="button" onClick={onHelp}>
               Ajuda
             </button>

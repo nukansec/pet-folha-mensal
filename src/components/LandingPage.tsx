@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowDown,
   ArrowRight,
@@ -71,6 +71,8 @@ interface LandingPageProps {
   profileSummaries?: Record<string, ProfileActivitySummary>;
   onEditProfile?: (profile: UserProfile) => void;
   onDeleteProfile?: (profile: UserProfile) => void;
+  /** Cartão opcional da conta Google (GoogleAccess); ausente = app só local. */
+  googleAccess?: ReactNode;
 }
 
 export function LandingPage({
@@ -87,6 +89,7 @@ export function LandingPage({
   profileSummaries = {},
   onEditProfile,
   onDeleteProfile,
+  googleAccess,
 }: LandingPageProps) {
   const { theme, toggleTheme } = useTheme();
   const [tab, setTab] = useState<"local" | "create" | "upload">(
@@ -391,8 +394,12 @@ export function LandingPage({
                   </div>
                 )}
                 <p className="local-note">
-                  Os registros ficam neste navegador. Quem usa este navegador pode abrir os perfis salvos. Não há sincronização entre aparelhos.
+                  Os registros ficam neste navegador. Quem usa este navegador pode abrir os perfis salvos.{" "}
+                  {googleAccess
+                    ? "Para usar em outro aparelho, entre com o Google e guarde uma cópia no seu Drive."
+                    : "Não há sincronização entre aparelhos."}
                 </p>
+                {googleAccess}
               </FramePanel>
             </Frame>
           </section>

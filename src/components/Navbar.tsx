@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import { UserProfile, GATS } from "@/types";
 import { useTheme } from "@/lib/theme";
 import {
@@ -15,7 +15,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { Brand } from "./Brand";
-import { ParticipantMenu } from "./ParticipantMenu";
+import { ParticipantMenu, type ParticipantMenuItem } from "./ParticipantMenu";
 
 interface NavbarProps {
   user: UserProfile;
@@ -31,6 +31,10 @@ interface NavbarProps {
   onOpenHelp: () => void;
   onSwitchParticipant: () => void;
   onSignOut: () => void;
+  /** Estado da cópia no Drive (só com o perfil vinculado a uma conta Google). */
+  syncStatus?: ReactNode;
+  /** Itens da conta Google no menu do participante. */
+  accountItems?: ParticipantMenuItem[];
 }
 
 export function Navbar({
@@ -46,6 +50,8 @@ export function Navbar({
   onOpenHelp,
   onSwitchParticipant,
   onSignOut,
+  syncStatus,
+  accountItems,
 }: NavbarProps) {
   const { theme, toggleTheme } = useTheme();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -64,6 +70,7 @@ export function Navbar({
           onSwitchParticipant={onSwitchParticipant}
           onSaveCopy={onExportBackup}
           onSignOut={onSignOut}
+          extraItems={accountItems}
         />
         <div className="workspace-tools">
           <button
@@ -112,6 +119,7 @@ export function Navbar({
           </button>
         </nav>
         <div className="backup-tools" aria-label="Cópia de segurança">
+          {syncStatus}
           <button onClick={onExportBackup} aria-label="Salvar cópia" title="Baixar a cópia de segurança (.json) deste perfil. Para PDF ou Word, use Concluir ou a aba Folha oficial.">
             <Download size={17} aria-hidden="true" />
             <span>Salvar<span className="label-extra"> cópia</span></span>

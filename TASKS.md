@@ -9,11 +9,11 @@ repositório de origem; o registro desta adaptação está em
 - [ ] Aprovar a identidade visual com a coordenação do GAT antes de divulgar.
 - [ ] Login com Google: criar o cliente OAuth no Google Cloud e pôr as variáveis
   na Vercel (passos em `docs/deployment-vercel.md`, seção 3).
-- [ ] Login com Google, Fase 2: sincronização com o Drive (`drive-sync.ts`).
-- [ ] Login com Google, Fase 3: interface (entrar/sair, estado da cópia, página de privacidade).
+- [ ] Cópia no Drive: testar com uma conta real (dados fictícios) depois de configurar o cliente OAuth.
 
 ## Concluídas
 
+- [x] Login com Google, Fases 2 e 3: cópia mensal no Drive, conflito, "Salvar folha no Drive", menu da conta e página `/privacidade` ([ADR 0004](docs/adr/0004-copia-no-drive.md)) (16/12/2026).
 - [x] Login com Google, Fase 1: rotas `/api/google/*` e sessão cifrada no servidor, sem uso pela interface ([ADR 0003](docs/adr/0003-login-google-no-servidor.md)) (02/12/2026).
 
 - [x] Logo oficial do PET-SD/UFG no lugar do selo textual (18/11/2026).

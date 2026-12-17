@@ -87,13 +87,12 @@ direto para a API do Drive, não passa pelo servidor) e repositório público.
   `.env.local`.
 - URLs de pré-visualização da Vercel não fazem login: o Google não aceita
   curinga em redirecionamento e a lista de origens também as recusa.
-- **Nesta fase nada na interface usa as rotas.** O app segue 100% local-first e
-  sem login obrigatório.
+- **Na Fase 1 nada na interface usava as rotas.** Desde a Fase 2
+  ([ADR 0004](0004-copia-no-drive.md)) elas alimentam a cópia opcional no Drive;
+  o app segue local-first e sem login obrigatório.
 
 ## Próximas fases
 
-- **Fase 2:** cliente do Drive e sincronização (pasta do app, um arquivo por mês,
-  controle de concorrência), reaproveitando a cópia de segurança de
-  `src/lib/storage.ts` e `src/lib/attachment-backup.ts`.
-- **Fase 3:** interface (entrar/sair, estado da sincronização), página de
-  privacidade e decisão sobre o gate de entrada.
+- **Fases 2 e 3:** sincronização com o Drive, interface mínima e página de
+  privacidade, em [ADR 0004](0004-copia-no-drive.md). O gate de login na entrada
+  ficou de fora (login opcional).
