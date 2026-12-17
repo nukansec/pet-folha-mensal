@@ -414,3 +414,38 @@ test("página de privacidade explica o escopo drive.file e como revogar", async 
   await expect(contact).toHaveAttribute("href", "mailto:petsaudedigital.ufg.gat1@gmail.com");
   await expect(page.getByText("Atualizada em 17 de dezembro de 2026.")).toBeVisible();
 });
+
+test("conectado no celular: estado do Drive numa linha própria e Salvar · Restaurar · Concluir alinhados", async ({ page }) => {
+  await seed(page, { ...localProfile(), ...linked() });
+  await mockGoogle(page, new FakeDrive(), { authenticated: true });
+  for (const width of [360, 390, 768]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/");
+    const status = page.locator(".backup-tools > .sync-status");
+    await expect(status).toContainText("Salvo no Drive", { timeout: 10_000 });
+    const layout = await page.evaluate(() => {
+      const box = (el: Element) => el.getBoundingClientRect();
+      const status = box(document.querySelector(".backup-tools > .sync-status")!);
+      const buttons = [...document.querySelectorAll(".backup-tools > button")].map(box);
+      const scroller = document.scrollingElement!;
+      return {
+        overflow: scroller.scrollWidth - scroller.clientWidth,
+        statusHeight: status.height,
+        statusBottom: status.bottom,
+        tops: buttons.map((b) => Math.round(b.top)),
+        heights: buttons.map((b) => Math.round(b.height)),
+      };
+    });
+    expect(layout.overflow, `${width} px`).toBeLessThanOrEqual(1);
+    // Uma linha só (alvo de 44 px), sem espremer o texto.
+    expect(layout.statusHeight, `${width} px`).toBeLessThanOrEqual(48);
+    expect(new Set(layout.tops).size, `${width} px: botões na mesma linha`).toBe(1);
+    expect(layout.heights.every((h) => h >= 44 && h <= 56), `${width} px: ${layout.heights}`).toBe(true);
+    if (width < 768) expect(layout.statusBottom).toBeLessThanOrEqual(layout.tops[0] + 1);
+  }
+  // Menu aberto no estado conectado: cabe na tela e mostra Sair com a nota.
+  await page.setViewportSize({ width: 360, height: 740 });
+  await menu(page).click();
+  await expectMenuFits(page);
+  await expect(page.getByText("Fecha o participante; os dados ficam neste navegador.")).toBeVisible();
+});

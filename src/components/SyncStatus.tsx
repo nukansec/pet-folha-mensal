@@ -64,7 +64,7 @@ export function SyncStatus({ sync }: { sync: SyncStatusProps }) {
     return (
       <span className="sync-status" data-state="reauth" role="status">
         <CloudAlert size={17} aria-hidden="true" />
-        <span>{syncStatusText(sync, now)}</span>
+        <span title={syncStatusText(sync, now)}>{syncStatusText(sync, now)}</span>
         <a className="sync-action" href={GOOGLE_LOGIN_URL}>
           Entrar de novo
         </a>
@@ -81,7 +81,7 @@ export function SyncStatus({ sync }: { sync: SyncStatusProps }) {
       title={status === "error" ? sync.error : undefined}
     >
       {icon}
-      <span>{text}</span>
+      <span title={text}>{text}</span>
       {status === "error" && (
         <button
           type="button"
