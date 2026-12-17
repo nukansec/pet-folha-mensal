@@ -1,8 +1,15 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronDown, Download, LogOut, Pencil, Users } from "lucide-react";
 import { UserProfile } from "@/types";
+
+/** Item extra do menu (ex.: conta Google), inserido antes de "Sair". */
+export interface ParticipantMenuItem {
+  label: string;
+  icon: ReactNode;
+  action: () => void;
+}
 
 export interface ParticipantMenuProps {
   user: UserProfile;
@@ -11,6 +18,7 @@ export interface ParticipantMenuProps {
   onSwitchParticipant: () => void;
   onSaveCopy: () => void;
   onSignOut: () => void;
+  extraItems?: ParticipantMenuItem[];
 }
 
 /**
@@ -27,6 +35,7 @@ export function ParticipantMenu({
   onSwitchParticipant,
   onSaveCopy,
   onSignOut,
+  extraItems = [],
 }: ParticipantMenuProps) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -128,6 +137,9 @@ export function ParticipantMenu({
           {item("Editar identificação", <Pencil size={18} aria-hidden="true" />, onEditProfile)}
           {item("Trocar participante", <Users size={18} aria-hidden="true" />, onSwitchParticipant)}
           {item("Salvar cópia", <Download size={18} aria-hidden="true" />, onSaveCopy)}
+          {extraItems.map((extra) => (
+            <Fragment key={extra.label}>{item(extra.label, extra.icon, extra.action)}</Fragment>
+          ))}
           {item("Sair", <LogOut size={18} aria-hidden="true" />, onSignOut)}
         </div>
       )}

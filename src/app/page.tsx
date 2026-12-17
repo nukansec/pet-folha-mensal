@@ -28,6 +28,7 @@ import {
   updateUserProfileAdmin,
   deleteUserProfile,
   getProfileActivitySummary,
+  listProfileMonths,
 } from "@/lib/storage";
 import {
   decodeAttachments,
@@ -40,6 +41,27 @@ import {
 } from "@/lib/attachments";
 import { buildProfileBackup, restoreWithAttachments } from "@/lib/attachment-backup";
 import { fileSlug, saveBlobFile, saveJsonFile } from "@/lib/download";
+import {
+  fetchGoogleSession,
+  GOOGLE_LOGIN_URL,
+  GoogleAuthError,
+  logoutGoogle,
+  type GoogleSession,
+} from "@/lib/google-session";
+import {
+  driveFolderUrl,
+  latestRemoteProfile,
+  linkedProfileId,
+  linkProfile,
+  markProfileMonthDirty,
+  pullNewerMonths,
+  remoteProfileIds,
+  restoreAccount,
+  saveSheetDocx,
+  snapshotAccount,
+  trackUnsyncedMonths,
+} from "@/lib/drive-sync";
+import { useDriveSync } from "@/lib/use-drive-sync";
 import {
   calcPetHours,
   calcPetMinutes,
@@ -72,6 +94,9 @@ import { ExitModal } from "@/components/ExitModal";
 import { FeedbackModal } from "@/components/FeedbackModal";
 import { SiteFooter } from "@/components/SiteFooter";
 import { HelpModal } from "@/components/Help";
+import { GoogleAccess } from "@/components/GoogleAccess";
+import { SyncStatus } from "@/components/SyncStatus";
+import { SyncConflictModal } from "@/components/SyncConflictModal";
 import {
   DeleteProfileModal,
   type DeleteProfileSummary,
@@ -83,8 +108,31 @@ import {
   Printer,
   CheckCircle2,
   ArrowLeft,
+  CloudUpload,
+  FolderOpen,
+  LogIn,
+  LogOut,
 } from "lucide-react";
 import { useDialog } from "@/context/DialogContext";
+
+/** Perfil que pediu "Entrar com Google" no menu, para vincular na volta do login. */
+const DRIVE_LINK_INTENT_KEY = "pet_folha_drive_link_intent";
+
+/** Motivo de ?login=erro&motivo=… (rotas /api/google/*) em texto para a pessoa. */
+function loginErrorMessage(reason: string | null): string {
+  switch (reason) {
+    case "negado":
+      return "A entrada com Google foi cancelada. Sua folha continua neste navegador.";
+    case "permissao":
+      return "Para guardar a cópia, marque a permissão do Google Drive ao entrar. Tente de novo pelo menu do participante.";
+    case "estado":
+      return "A entrada com Google expirou ou foi aberta em outra aba. Tente de novo.";
+    case "configuracao":
+      return "A entrada com Google não está disponível neste endereço. Sua folha continua funcionando neste navegador.";
+    default:
+      return "Não foi possível concluir a entrada com Google. Tente de novo.";
+  }
+}
 
 export default function Home() {
   const { alert, confirm } = useDialog();
@@ -195,6 +243,238 @@ export default function Home() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  // ============================================================
+  // CÓPIA NO GOOGLE DRIVE (opcional; ADR 0004)
+  // ============================================================
+  const [googleSession, setGoogleSession] = useState<GoogleSession | null>(null);
+  // Muda quando o vínculo perfil ↔ conta muda (guardado no localStorage).
+  const [driveLinkRevision, setDriveLinkRevision] = useState(0);
+  const [driveBusy, setDriveBusy] = useState(false);
+  const [driveMessage, setDriveMessage] = useState("");
+  const [loginNotice, setLoginNotice] = useState("");
+  const [driveSheet, setDriveSheet] = useState<{
+    profileId: string;
+    monthKey: string;
+    url: string;
+  } | null>(null);
+  const sheetScope = useRef<{ profileId?: string; monthKey: string; activities: Activity[] }>({
+    monthKey,
+    activities,
+  });
+  useEffect(() => {
+    sheetScope.current = { profileId: activeUser?.id, monthKey, activities };
+  }, [activeUser?.id, monthKey, activities]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("login")) {
+      if (params.get("login") === "erro")
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- O aviso vem da URL de volta do login, lida uma vez.
+        setLoginNotice(loginErrorMessage(params.get("motivo")));
+      params.delete("login");
+      params.delete("motivo");
+      const query = params.toString();
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+      );
+    }
+    void fetchGoogleSession().then((session) => {
+      if (!cancelled) setGoogleSession(session);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const googleSub = googleSession?.authenticated ? googleSession.sub : undefined;
+  const linkedId = React.useMemo(() => {
+    if (!googleSub || !ready) return undefined;
+    try {
+      return linkedProfileId(googleSub);
+    } catch {
+      return undefined;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- driveLinkRevision avisa que o vínculo mudou no localStorage.
+  }, [googleSub, ready, driveLinkRevision]);
+  const driveLinked = Boolean(googleSub && activeUser && linkedId === activeUser.id);
+
+  const handleRemoteApplied = (months: string[]) => {
+    try {
+      const stored = getStoredProfiles();
+      setProfiles(stored);
+      if (!activeUser) return;
+      const current = stored.find((profile) => profile.id === activeUser.id);
+      if (current) setActiveUser(current);
+      if (months.includes(monthKey)) {
+        setActivities(getActivitiesForMonth(activeUser.id, monthKey));
+        showToast(`${getMonthYearLabel(monthKey)} atualizado com a versão do Drive.`);
+      }
+    } catch {
+      // A leitura volta na próxima troca de mês.
+    }
+  };
+
+  const sync = useDriveSync({
+    enabled: driveLinked,
+    sub: googleSub,
+    user: driveLinked ? activeUser : null,
+    onRemoteApplied: handleRemoteApplied,
+  });
+
+  /**
+   * Toda gravação de um perfil vinculado marca os meses como alterados, com ou
+   * sem sessão ativa; com a cópia ligada, o envio sai alguns segundos depois.
+   */
+  const noteDriveChange = (profileId: string, months: string[]) => {
+    let marked = false;
+    try {
+      for (const month of months) marked = markProfileMonthDirty(profileId, month) || marked;
+    } catch {
+      return;
+    }
+    if (marked && driveLinked && profileId === activeUser?.id)
+      for (const month of months) sync.schedule(month, true);
+  };
+
+  const startGoogleLogin = () => {
+    try {
+      if (activeUser) sessionStorage.setItem(DRIVE_LINK_INTENT_KEY, activeUser.id);
+    } catch {
+      // Sem sessionStorage: depois do login, use "Ativar cópia no Drive".
+    }
+    window.location.assign(GOOGLE_LOGIN_URL);
+  };
+
+  /**
+   * Vincula o perfil aberto à conta. Se a pasta do Drive já tem folhas de outro
+   * perfil, recusa: misturar dois perfis na mesma conta poderia sobrescrever.
+   */
+  const linkActiveProfile = async () => {
+    if (!googleSub || !activeUser || driveBusy) return;
+    setDriveBusy(true);
+    try {
+      const others = (await remoteProfileIds()).filter((id) => id !== activeUser.id);
+      if (others.length) {
+        await alert({
+          title: "O Drive já tem folhas de outro perfil",
+          message: `A pasta ${PROGRAM.drive.folderName} desta conta Google tem folhas de outro perfil. Para não misturar, use “Trocar participante” e, na tela de entrada, “Trazer minhas folhas do Drive”.`,
+          variant: "warning",
+        });
+        return;
+      }
+      linkProfile(googleSub, activeUser.id);
+      setDriveLinkRevision((revision) => revision + 1);
+      showToast(`Cópia no Drive ativada para ${activeUser.name}.`);
+    } catch (error) {
+      await alert({
+        title: "Não foi possível ativar a cópia no Drive",
+        message:
+          error instanceof GoogleAuthError
+            ? error.message
+            : "Não foi possível falar com o Google Drive agora. Tente de novo.",
+        variant: "warning",
+      });
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  // Volta do "Entrar com Google" do menu: vincula o perfil que pediu.
+  useEffect(() => {
+    if (!googleSub || !activeUser) return;
+    let intent: string | null = null;
+    try {
+      intent = sessionStorage.getItem(DRIVE_LINK_INTENT_KEY);
+      sessionStorage.removeItem(DRIVE_LINK_INTENT_KEY);
+    } catch {
+      return;
+    }
+    if (intent === activeUser.id && linkedId !== activeUser.id)
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Vínculo pedido antes do redirecionamento do login, feito uma vez na volta.
+      void linkActiveProfile();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Roda quando a sessão ou o perfil aberto mudam.
+  }, [googleSub, activeUser?.id]);
+
+  const handleGoogleLogout = async () => {
+    if (driveLinked && sync.pending > 0) {
+      const proceed = await confirm({
+        title: "Sair do Google?",
+        message: `${pluralize(sync.pending, "mês ainda não foi enviado", "meses ainda não foram enviados")} ao Drive. Os registros continuam neste navegador e sobem quando você entrar de novo.`,
+        confirmText: "Sair do Google",
+        cancelText: "Continuar conectado",
+        variant: "warning",
+      });
+      if (!proceed) return;
+    }
+    const revoked = await logoutGoogle();
+    setGoogleSession((session) =>
+      session ? { configured: session.configured, authenticated: false } : session,
+    );
+    setDriveSheet(null);
+    setDriveMessage("");
+    showToast("Você saiu da conta Google. A folha continua neste navegador.");
+    if (!revoked)
+      await alert({
+        title: "Confira o acesso na conta Google",
+        message: `Você saiu do app, mas o Google não confirmou o fim do acesso. Para garantir, remova o app em ${PROGRAM.drive.revokeUrl}.`,
+        variant: "warning",
+      });
+  };
+
+  /** Entrada: traz para este navegador as folhas do perfil guardado no Drive. */
+  const handleRestoreFromDrive = async () => {
+    if (!googleSub || driveBusy) return;
+    setDriveBusy(true);
+    setDriveMessage("");
+    const previous = snapshotAccount(googleSub);
+    try {
+      const profileId = await latestRemoteProfile();
+      if (!profileId) {
+        setDriveMessage(
+          `Ainda não há folhas na pasta ${PROGRAM.drive.folderName}. Abra ou crie seu perfil e, no menu do participante, use “Ativar cópia no Drive”.`,
+        );
+        return;
+      }
+      linkProfile(googleSub, profileId);
+      // Meses já neste navegador e nunca sincronizados viram conflito, não são sobrescritos.
+      trackUnsyncedMonths(googleSub, listProfileMonths(profileId));
+      const outcome = await pullNewerMonths(googleSub);
+      const stored = getStoredProfiles();
+      const profile = stored.find((item) => item.id === profileId);
+      if (!profile) {
+        restoreAccount(googleSub, previous);
+        setDriveMessage(
+          "Não foi possível trazer a folha do Drive. Se já existe neste navegador um perfil com o mesmo nome, abra-o e use “Ativar cópia no Drive” no menu do participante.",
+        );
+        return;
+      }
+      setProfiles(stored);
+      setDriveLinkRevision((revision) => revision + 1);
+      handleSelectProfile(profile);
+      showToast(
+        outcome.conflicts.length
+          ? "Folha aberta. Um mês mudou aqui e no Drive: escolha qual versão continua."
+          : `Folha aberta com ${pluralize(outcome.updated.length, "mês", "meses")} do Drive.`,
+      );
+    } catch (error) {
+      try {
+        restoreAccount(googleSub, previous);
+      } catch {
+        // Nada a desfazer além do vínculo.
+      }
+      setDriveMessage(
+        error instanceof GoogleAuthError
+          ? "Sua sessão do Google expirou. Entre de novo."
+          : "Não foi possível falar com o Google Drive agora. Tente de novo.",
+      );
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
   const handleSelectProfile = (user: UserProfile) => {
     try {
       setActiveProfileId(user.id);
@@ -302,6 +582,7 @@ export default function Home() {
       saveActivitiesForMonth(activeUser.id, monthKey, sorted);
       setActivities(sorted);
       setHasChanges(true);
+      noteDriveChange(activeUser.id, [monthKey]);
       setStorageError("");
       showToast(message);
       return true;
@@ -329,6 +610,16 @@ export default function Home() {
         setActiveUser(saved);
         setHasChanges(true);
       }
+      // A identificação vai em cada cópia de mês: todos os meses do perfil sobem.
+      noteDriveChange(
+        updated.id,
+        Array.from(
+          new Set([
+            ...listProfileMonths(updated.id),
+            ...(activeUser?.id === updated.id ? [monthKey] : []),
+          ]),
+        ),
+      );
       showToast("Identificação atualizada.");
       return true;
     } catch {
@@ -556,22 +847,31 @@ export default function Home() {
    * ou completar à mão. O zip é montado no navegador (fflate, carregado só
    * aqui); nenhum dado sai do aparelho.
    */
+  const buildSheetDocx = async (user: UserProfile, month: string, items: Activity[]) => {
+    const { DOCX_MIME, fillSheetDocx, sheetDocxFilename } = await import("@/lib/docx-export");
+    const response = await fetch(PROGRAM.sheet.blankTemplateDocx);
+    if (!response.ok) throw new Error("modelo indisponível");
+    const bytes = fillSheetDocx(new Uint8Array(await response.arrayBuffer()), {
+      user,
+      monthLabel: getMonthYearLabel(month),
+      activities: items,
+    });
+    return {
+      mime: DOCX_MIME,
+      blob: new Blob([bytes as BlobPart], { type: DOCX_MIME }),
+      filename: sheetDocxFilename(fileSlug(user.name), month),
+    };
+  };
+
   const handleDownloadDocx = async (): Promise<boolean> => {
     if (!activeUser) return false;
     try {
-      const { DOCX_MIME, fillSheetDocx, sheetDocxFilename } = await import("@/lib/docx-export");
-      const response = await fetch(PROGRAM.sheet.blankTemplateDocx);
-      if (!response.ok) throw new Error("modelo indisponível");
-      const bytes = fillSheetDocx(new Uint8Array(await response.arrayBuffer()), {
-        user: activeUser,
-        monthLabel: getMonthYearLabel(monthKey),
-        activities,
+      const { mime, blob, filename } = await buildSheetDocx(activeUser, monthKey, activities);
+      const outcome = await saveBlobFile(blob, filename, {
+        description: "Folha em Word (.docx)",
+        mime,
+        extension: ".docx",
       });
-      const outcome = await saveBlobFile(
-        new Blob([bytes as BlobPart], { type: DOCX_MIME }),
-        sheetDocxFilename(fileSlug(activeUser.name), monthKey),
-        { description: "Folha em Word (.docx)", mime: DOCX_MIME, extension: ".docx" },
-      );
       if (outcome === "cancelled") {
         showToast("Salvamento cancelado.");
         return false;
@@ -584,6 +884,38 @@ export default function Home() {
         "Não foi possível gerar a folha em Word. Verifique a conexão (o modelo é baixado do site) e tente novamente.",
       );
       return false;
+    }
+  };
+
+  /**
+   * Mesma folha .docx do download, salva na pasta do Drive. Envia antes os
+   * meses pendentes; se a folha mudar durante o envio, para e pede de novo.
+   */
+  const handleSaveDocxToDrive = async () => {
+    if (!driveLinked || !googleSub || !activeUser || driveBusy) return;
+    const scope = { profileId: activeUser.id, monthKey, activities };
+    const stillCurrent = () =>
+      sheetScope.current.profileId === scope.profileId &&
+      sheetScope.current.monthKey === scope.monthKey &&
+      sheetScope.current.activities === scope.activities;
+    setDriveBusy(true);
+    try {
+      await sync.flush();
+      const { blob, filename } = await buildSheetDocx(activeUser, monthKey, activities);
+      const saved = await saveSheetDocx(googleSub, activeUser, monthKey, blob, filename, stillCurrent);
+      setDriveSheet({ profileId: scope.profileId, monthKey: scope.monthKey, url: saved.url });
+      showToast("Folha em Word salva no Drive.");
+    } catch (error) {
+      await alert({
+        title: "Não foi possível salvar no Drive",
+        message:
+          error instanceof Error && error.message !== "modelo indisponível"
+            ? error.message
+            : "Não foi possível gerar a folha. Verifique a conexão e tente de novo.",
+        variant: "warning",
+      });
+    } finally {
+      setDriveBusy(false);
     }
   };
 
@@ -779,6 +1111,10 @@ export default function Home() {
         return;
       }
       setProfiles(getStoredProfiles());
+      noteDriveChange(
+        result.user!.id,
+        (result.months ?? []).map((month) => month.monthKey),
+      );
       setMonthKey(result.monthKey!);
       setActiveUser(result.user!);
       setActivities(result.activities!);
@@ -801,6 +1137,19 @@ export default function Home() {
 
   const notices = (
     <>
+      {loginNotice && (
+        <div className="operation-notice" role="alert">
+          <p>{loginNotice}</p>
+          <button className="secondary-button" onClick={() => setLoginNotice("")}>
+            Fechar aviso
+          </button>
+        </div>
+      )}
+      {driveLinked && sync.status === "error" && sync.error && (
+        <div className="operation-notice" role="alert">
+          <p>{sync.error}</p>
+        </div>
+      )}
       {storageError && (
         <div className="operation-notice" role="alert">
           <p>{storageError}</p>
@@ -873,6 +1222,17 @@ export default function Home() {
           roles={roles}
           onOpenAdmin={() => setIsAdminModalOpen(true)}
           onOpenFeedback={() => setIsFeedbackModalOpen(true)}
+          googleAccess={
+            googleSession?.configured ? (
+              <GoogleAccess
+                session={googleSession}
+                busy={driveBusy}
+                message={driveMessage}
+                onRestore={() => void handleRestoreFromDrive()}
+                onLogout={() => void handleGoogleLogout()}
+              />
+            ) : undefined
+          }
         />
 
         {entryEditing && (
@@ -936,6 +1296,33 @@ export default function Home() {
   const totalMinutes = sumActivityMinutes(activities);
   const monthLabel = getMonthYearLabel(monthKey);
 
+  // Conta Google no menu do participante (só com o login configurado no servidor).
+  const accountItems = !googleSession?.configured
+    ? []
+    : !googleSub
+      ? [{ label: "Entrar com Google", icon: <LogIn size={18} aria-hidden="true" />, action: startGoogleLogin }]
+      : [
+          driveLinked
+            ? {
+                label: "Abrir pasta no Drive",
+                icon: <FolderOpen size={18} aria-hidden="true" />,
+                action: () => window.open(driveFolderUrl(googleSub), "_blank", "noopener,noreferrer"),
+              }
+            : {
+                label: "Ativar cópia no Drive",
+                icon: <CloudUpload size={18} aria-hidden="true" />,
+                action: () => void linkActiveProfile(),
+              },
+          {
+            label: "Sair do Google",
+            icon: <LogOut size={18} aria-hidden="true" />,
+            action: () => void handleGoogleLogout(),
+          },
+        ];
+  const conflictActivities = sync.conflict
+    ? getActivitiesForMonth(activeUser.id, sync.conflict.monthKey)
+    : [];
+
   return (
     <>
       <div className="screen-only dashboard-shell">
@@ -959,6 +1346,8 @@ export default function Home() {
           onOpenHelp={() => setIsHelpOpen(true)}
           onSwitchParticipant={() => void leaveSession("switch")}
           onSignOut={() => void leaveSession("exit")}
+          syncStatus={driveLinked ? <SyncStatus sync={sync} /> : undefined}
+          accountItems={accountItems}
         />
 
         <main id="conteudo" className="workspace-main" data-tab={activeTab}>
@@ -1106,6 +1495,33 @@ export default function Home() {
                       <span>Baixar .docx</span>
                     </button>
                   )}
+                  {!showBlankTemplate && driveLinked && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveDocxToDrive()}
+                      disabled={driveBusy}
+                      aria-busy={driveBusy}
+                      className="secondary-button"
+                      title={`Salvar esta folha em Word na pasta ${PROGRAM.drive.folderName} do seu Google Drive`}
+                    >
+                      <CloudUpload size={16} aria-hidden="true" />
+                      <span>{driveBusy ? "Salvando…" : "Salvar folha no Drive"}</span>
+                    </button>
+                  )}
+                  {!showBlankTemplate &&
+                    driveSheet?.profileId === activeUser.id &&
+                    driveSheet.monthKey === monthKey && (
+                      <a
+                        href={driveSheet.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="secondary-button"
+                        title="Abrir a folha salva no Google Drive (nova aba)"
+                      >
+                        <ExternalLink size={16} aria-hidden="true" />
+                        <span>Abrir folha no Drive</span>
+                      </a>
+                    )}
                   {!showBlankTemplate && (
                     <a
                       href={PROGRAM.links.govSignature}
@@ -1257,6 +1673,20 @@ export default function Home() {
             isOpen={isFeedbackModalOpen}
             onClose={() => setIsFeedbackModalOpen(false)}
           />
+
+          {/* Mesmo mês alterado aqui e em outro aparelho */}
+          {driveLinked && sync.conflict && (
+            <SyncConflictModal
+              key={`${sync.conflict.monthKey}-${sync.conflict.remote.fileId}`}
+              conflict={sync.conflict}
+              local={{
+                activities: conflictActivities.length,
+                duration: formatDuration(sumActivityMinutes(conflictActivities)),
+              }}
+              busy={sync.resolving}
+              onResolve={(keep) => void sync.resolveConflict(keep)}
+            />
+          )}
 
           {/* Toast Notificação Minimalista */}
           {toastMessage && (

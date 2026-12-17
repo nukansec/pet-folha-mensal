@@ -1,6 +1,18 @@
 // Dates are publication dates in São Paulo, not the build or the visitor's date.
 export const RELEASES = [
   {
+    date: "2026-12-16",
+    title: "Cópia opcional no Google Drive",
+    changes: [
+      "No menu do participante, “Entrar com Google” guarda uma cópia de cada mês na pasta PET Folha do seu próprio Drive. O app só vê os arquivos que ele mesmo cria.",
+      "Ao lado de “Salvar cópia”, o status mostra quando a cópia foi salva no Drive. Sem conexão, as alterações sobem quando a internet voltar.",
+      "Em outro aparelho, entre com o Google na tela de entrada e use “Trazer minhas folhas do Drive”.",
+      "Se o mesmo mês mudar em dois aparelhos, o app pergunta qual versão continua e guarda a outra no Drive.",
+      "Na Folha oficial, “Salvar folha no Drive” guarda a folha em Word na mesma pasta.",
+      "Nova página de Privacidade, no rodapé. O login é opcional: sem ele, tudo continua funcionando só neste navegador.",
+    ],
+  },
+  {
     date: "2026-11-19",
     title: "Concluir confere a CH e meta síncrona na visão Semanal",
     changes: [
