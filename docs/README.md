@@ -8,6 +8,7 @@
 | [deployment-vercel.md](deployment-vercel.md) | deploy na Vercel e variáveis de ambiente |
 | [adaptacao-pet-sd.md](adaptacao-pet-sd.md) | registro da adaptação: épicos, decisões, dúvidas e divergências entre fontes |
 | [adr/0001-config-central-do-programa.md](adr/0001-config-central-do-programa.md) | por que os dados do programa ficam em `src/config/program.ts` |
+| [adr/0004-copia-no-drive.md](adr/0004-copia-no-drive.md) | cópia mensal no Drive da própria pessoa, conflitos e folha .docx |
 | [validation/pet-sd-20261117](validation/pet-sd-20261117/README.md) | capturas e PDFs da folha com dados fictícios |
 | [THIRD-PARTY-UI.md](THIRD-PARTY-UI.md) | componentes de interface de terceiros e licenças |
 | [wireframe-ui.html](wireframe-ui.html) | wireframe herdado do projeto original |

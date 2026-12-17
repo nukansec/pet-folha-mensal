@@ -40,9 +40,12 @@ openssl rand -hex 32                                    # ADMIN_SESSION_SECRET
 
 ## 3. Login com Google
 
-As rotas `/api/google/*` existem, mas **nada na interface as usa ainda** (Fase 1).
-Sem as quatro variáveis, o login fica desligado e o app funciona igual. Decisão e
-desenho: [ADR 0003](adr/0003-login-google-no-servidor.md).
+O login com Google liga a cópia opcional de cada mês no Drive da própria pessoa
+(menu do participante → Entrar com Google) e o botão "Salvar folha no Drive".
+Sem as quatro variáveis, o login fica desligado, a interface não mostra nada de
+Google e o app funciona igual. Decisão e desenho:
+[ADR 0003](adr/0003-login-google-no-servidor.md) (servidor) e
+[ADR 0004](adr/0004-copia-no-drive.md) (cópia no Drive).
 
 ### 3.1 Google Cloud
 
@@ -50,8 +53,9 @@ desenho: [ADR 0003](adr/0003-login-google-no-servidor.md).
    projeto para o app.
 2. **APIs e serviços → Biblioteca:** ative a **Google Drive API**.
 3. **Tela de consentimento OAuth** (Google Auth Platform): tipo **Externo**; nome
-   do app, e-mail de suporte, página inicial (o endereço de produção) e contato do
-   desenvolvedor. Escopos: `openid`, `.../auth/userinfo.email`,
+   do app, e-mail de suporte, página inicial (o endereço de produção), link da
+   **política de privacidade** (`https://pet-sd-folha-mensal.vercel.app/privacidade`)
+   e contato do desenvolvedor. Escopos: `openid`, `.../auth/userinfo.email`,
    `.../auth/userinfo.profile` e `.../auth/drive.file`. Enquanto estiver em
    **Teste**, só os usuários de teste cadastrados entram e o refresh token vence
    em 7 dias; para uso real, publique (**Em produção**).
@@ -89,10 +93,11 @@ openssl rand -hex 32    # GOOGLE_SESSION_SECRET
   cliente invalida os refresh tokens emitidos com ela.
 - Ao trocar o domínio de produção (seção 4), troque também
   `GOOGLE_REDIRECT_ORIGIN` e o URI cadastrado no Google.
-- Teste local: `npm run dev`, abra `http://localhost:5000/api/google/login`
-  (com `localhost`, não `127.0.0.1`, para bater com a variável),
-  entre e confira `http://localhost:5000/api/google/session`
-  (`authenticated: true`).
+- Teste local: `npm run dev`, abra `http://localhost:5000` (com `localhost`, não
+  `127.0.0.1`, para bater com a variável), abra um perfil e use **Entrar com
+  Google** no menu do participante. Na volta, o status "Salvo no Drive" aparece
+  ao lado de "Salvar cópia" e a pasta **PET Folha** surge no seu Drive. Use
+  dados fictícios.
 
 ## 4. Endereço
 

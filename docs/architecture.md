@@ -6,14 +6,15 @@ Aplicação Next.js 16 (App Router) de página única, renderizada no cliente
 (`"use client"` em `src/app/page.tsx`). É **local-first**: não há banco de dados
 nem backend de registros. O navegador guarda tudo e a folha oficial é impressa
 pelo próprio navegador via CSS `@media print`. O servidor tem só duas funções:
-a sessão do painel local e, desde a Fase 1 do login com Google, as rotas
-`/api/google/*` (ainda sem uso pela interface; ver seção 7).
+a sessão do painel local e as rotas `/api/google/*` do login com Google, usado
+pela cópia opcional no Drive da própria pessoa (ver seção 7).
 
 ```
 src/
 ├── app/
 │   ├── layout.tsx            # metadados (metadataBase = PROGRAM.links.site), tema, Analytics
 │   ├── page.tsx              # estado da sessão, lançamentos, cópia, impressão
+│   ├── privacidade/page.tsx  # política de privacidade (conta Google e Drive)
 │   ├── favicon.ico, icon.png, apple-icon.png  # ícones gerados por scripts/brand/gerar-marca.py
 │   ├── globals.css           # tokens de tema, layout e regras de impressão
 │   ├── design-pet-sd.css     # layout do novo design (carregado depois do globals.css)
@@ -29,6 +30,10 @@ src/
 │   ├── attachments*.ts       # comprovantes (IndexedDB), PDF.js, impressão
 │   ├── admin-auth.ts         # hash da frase e sessão assinada (HMAC)
 │   ├── google-auth.ts        # OAuth com PKCE, cookie selado (AES-256-GCM), id_token
+│   ├── google-session.ts     # lado do navegador: sessão, access token curto, sair
+│   ├── drive-sync.ts         # pasta PET Folha, um JSON por mês, conflito, folha .docx
+│   ├── use-drive-sync.ts     # hook: envio dos meses alterados e busca dos mais novos
+│   ├── month-backup.ts       # cópia 1.3 de um mês para o Drive e validação na volta
 │   └── releases.ts, theme.ts
 └── types/index.ts            # tipos e padrões derivados da config
 
@@ -114,15 +119,22 @@ cliente (PDF.js para PDFs) e entram como páginas depois da folha.
   cookie de sessão assinado com `ADMIN_SESSION_SECRET` por 8 horas. Sem as duas
   variáveis, o painel fica fechado. O painel protege contra acesso casual; os
   dados continuam no navegador de quem usa.
-- **Login com Google (Fase 1, só servidor).** `src/lib/google-auth.ts` e
+- **Login com Google (servidor).** `src/lib/google-auth.ts` e
   `src/app/api/google/*` fazem o fluxo de código com PKCE, guardam o refresh
   token cifrado (AES-256-GCM) num cookie `HttpOnly` e entregam access tokens
   curtos por `POST /api/google/token`. Sem `GOOGLE_CLIENT_ID`,
   `GOOGLE_CLIENT_SECRET`, `GOOGLE_SESSION_SECRET` e `GOOGLE_REDIRECT_ORIGIN`
-  (origem fixa do `redirect_uri`), fica desligado. Nenhum
-  registro passa pelo servidor. A interface ainda não usa essas rotas; a
-  sincronização com o Drive (Fase 2) e a interface (Fase 3) estão pendentes.
-  Decisão: [ADR 0003](adr/0003-login-google-no-servidor.md).
+  (origem fixa do `redirect_uri`), fica desligado e a interface não mostra
+  nada de Google. Decisão: [ADR 0003](adr/0003-login-google-no-servidor.md).
+- **Cópia no Drive (opcional).** Com o perfil vinculado a uma conta (menu do
+  participante → Entrar com Google), cada mês vai como a cópia 1.3 para a pasta
+  "PET Folha" do Drive da própria pessoa, direto do navegador para a Drive API
+  (escopo `drive.file`). O estado da cópia fica em `pet_folha_drive_sync_v1`,
+  separado das chaves `_v3`. Mês alterado aqui e em outro aparelho abre um
+  conflito; a versão não escolhida fica guardada na pasta. O conteúdo baixado
+  passa pela validação da restauração e só entra se for do perfil e do mês
+  esperados. "Salvar folha no Drive" envia o .docx do mês. Nenhum registro passa
+  pelo servidor. Decisão: [ADR 0004](adr/0004-copia-no-drive.md).
 - Detalhes de suporte da restauração são uma lista fixa de campos, sem conteúdo
   do arquivo nem exceções brutas.
 - O repositório é público: testes, exemplos e capturas usam dados fictícios.
