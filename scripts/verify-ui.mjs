@@ -1920,3 +1920,227 @@ test("rota token: renova o access token e, com invalid_grant, apaga a sessão", 
     assert.equal(cookieValue(down, "pet_google"), undefined, "falha passageira mantém a sessão");
   });
 });
+
+// ---------------------------------------------------------------------------
+// Cópia no Google Drive (Fase 2, ADR 0004): estado local, Drive simulado e telas
+// ---------------------------------------------------------------------------
+
+const driveSync = load("./src/lib/drive-sync.ts");
+const googleSession = load("./src/lib/google-session.ts");
+const monthBackup = load("./src/lib/month-backup.ts");
+const DRIVE_SUB = "sub-ficticio-123";
+const driveUser = { ...sampleUser, id: "perfil-drive" };
+
+// Drive em memória com as rotas que drive-sync usa (REST v3 e upload multipart).
+function fakeDrive() {
+  const files = new Map();
+  let seq = 0;
+  let clock = Date.parse("2026-11-20T12:00:00Z");
+  const stamp = () => new Date((clock += 1000)).toISOString();
+  const calls = [];
+  const create = (meta, content) => {
+    const file = { id: meta.id ?? `f${++seq}`, trashed: false, appProperties: {}, ...meta, content, modifiedTime: stamp() };
+    files.set(file.id, file);
+    return file;
+  };
+  const update = (id, meta, content) => {
+    const file = files.get(id);
+    Object.assign(file, { ...meta, appProperties: { ...file.appProperties, ...meta.appProperties } });
+    if (content !== undefined) file.content = content;
+    file.modifiedTime = stamp();
+    return file;
+  };
+  const meta = (file) => ({ ...file, content: undefined });
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input), "http://127.0.0.1:5013");
+    const method = init.method ?? "GET";
+    calls.push(`${method} ${url.pathname}`);
+    if (url.pathname === "/api/google/token")
+      return jsonResponse({ accessToken: "ya29.acesso-ficticio", expiresAt: Date.now() + 3_600_000 });
+    assert.equal(init.headers?.Authorization, "Bearer ya29.acesso-ficticio");
+    const id = /\/files\/([^/?]+)/.exec(url.pathname)?.[1];
+    if (url.pathname.startsWith("/upload/drive/v3/files")) {
+      const boundary = /boundary=(.+)$/.exec(init.headers["Content-Type"])[1];
+      const body = await init.body.text();
+      const [head, content] = body.split(`--${boundary}`).slice(1, 3).map((part) => part.split("\r\n\r\n").slice(1).join("\r\n\r\n").replace(/\r\n$/, ""));
+      const saved = id ? update(decodeURIComponent(id), JSON.parse(head), content) : create(JSON.parse(head), content);
+      return jsonResponse({ id: saved.id, modifiedTime: saved.modifiedTime });
+    }
+    if (url.pathname === "/drive/v3/files" && method === "GET") {
+      const q = url.searchParams.get("q");
+      const kind = /key='petFolha' and value='(\w+)'/.exec(q)?.[1];
+      return jsonResponse({ files: [...files.values()].filter((file) => !file.trashed && file.appProperties.petFolha === kind).map(meta) });
+    }
+    if (url.pathname === "/drive/v3/files" && method === "POST")
+      return jsonResponse({ id: create(JSON.parse(init.body)).id });
+    if (id && method === "GET") {
+      const file = files.get(decodeURIComponent(id));
+      if (!file) return jsonResponse({}, 404);
+      if (url.searchParams.get("alt") === "media") return new Response(file.content);
+      return jsonResponse(meta(file));
+    }
+    return jsonResponse({ error: `não simulado: ${method} ${url.pathname}` }, 400);
+  };
+  return { files, create, update, calls, byKind: (kind) => [...files.values()].filter((file) => file.appProperties.petFolha === kind) };
+}
+
+function monthJson(user, monthKey, activities) {
+  return JSON.stringify({ version: "1.3", exportedAt: "2026-11-20T12:00:00Z", user, monthKey, activities });
+}
+
+test("cópia no Drive: estado por conta em chave própria, vínculo e meses sujos", () => {
+  const records = isolatedStorage();
+  const { DOCX_MIME } = load("./src/lib/docx-export.ts");
+  assert.equal(driveSync.DRIVE_DOCX_MIME, DOCX_MIME, "MIME do .docx igual ao do gerador");
+
+  assert.equal(driveSync.markProfileMonthDirty(driveUser.id, "2026-11"), false, "perfil sem vínculo não grava nada");
+  assert.equal(records.size, 0);
+
+  driveSync.linkProfile(DRIVE_SUB, driveUser.id);
+  assert.equal(driveSync.linkedProfileId(DRIVE_SUB), driveUser.id);
+  assert.equal(driveSync.markProfileMonthDirty(driveUser.id, "2026-11"), true);
+  assert.equal(driveSync.markProfileMonthDirty("outro-perfil", "2026-11"), false);
+  driveSync.trackUnsyncedMonths(DRIVE_SUB, ["2026-10", "2026-11"]);
+  assert.deepEqual(driveSync.pendingMonths(DRIVE_SUB), ["2026-10", "2026-11"]);
+  assert.deepEqual([...records.keys()], [driveSync.DRIVE_STATE_KEY], "não toca nas chaves _v3 dos registros");
+
+  // Trocar o perfil vinculado zera os meses (eram do outro perfil).
+  driveSync.linkProfile(DRIVE_SUB, "outro-perfil");
+  assert.deepEqual(driveSync.pendingMonths(DRIVE_SUB), []);
+
+  // Estado corrompido não quebra a leitura.
+  records.set(driveSync.DRIVE_STATE_KEY, "{quebrado");
+  assert.equal(driveSync.linkedProfileId(DRIVE_SUB), undefined);
+  assert.equal(driveSync.quote("d'Ávila\\x"), "'d\\'Ávila\\\\x'", "aspas e barras escapadas na busca do Drive");
+  assert.equal(driveSync.uploadSessionUrl("https://www.googleapis.com/upload/drive/v3/files?upload_id=x"), "https://www.googleapis.com/upload/drive/v3/files?upload_id=x");
+  for (const bad of [null, "http://www.googleapis.com/x", "https://www.googleapis.com.exemplo.invalid/x", "https://exemplo.invalid/x", "nao-e-url"])
+    assert.throws(() => driveSync.uploadSessionUrl(bad), "upload só para a API do Google");
+});
+
+test("cópia no Drive: envia mês sujo, traz o mais novo e transforma edição dupla em conflito", async () => {
+  isolatedStorage();
+  googleSession.forgetAccessToken();
+  const drive = fakeDrive();
+  storage.saveProfiles([driveUser]);
+  storage.saveActivitiesForMonth(driveUser.id, "2026-11", [sampleActivity]);
+  driveSync.linkProfile(DRIVE_SUB, driveUser.id);
+  driveSync.trackUnsyncedMonths(DRIVE_SUB, storage.listProfileMonths(driveUser.id));
+
+  await driveSync.pushMonth(DRIVE_SUB, driveUser, "2026-11");
+  const [folder] = drive.byKind("root");
+  const [month] = drive.byKind("month");
+  assert.equal(folder.name, "PET Folha");
+  assert.deepEqual(month.parents, [folder.id]);
+  assert.deepEqual(month.appProperties, { petFolha: "month", monthKey: "2026-11", profileId: driveUser.id });
+  assert.equal(JSON.parse(month.content).activities[0].id, sampleActivity.id);
+  assert.equal(Object.hasOwn(JSON.parse(month.content), "attachments"), false, "sem comprovantes, a cópia não leva lista vazia");
+  assert.deepEqual(driveSync.pendingMonths(DRIVE_SUB), []);
+
+  // Outro aparelho editou: o mês limpo daqui recebe a versão do Drive.
+  const edited = { ...sampleActivity, id: "act-outro-aparelho", descricao: "Editado em outro aparelho" };
+  drive.update(month.id, {}, monthJson(driveUser, "2026-11", [edited]));
+  const pulled = await driveSync.pullNewerMonths(DRIVE_SUB);
+  assert.deepEqual(pulled.updated, ["2026-11"]);
+  assert.equal(storage.getActivitiesForMonth(driveUser.id, "2026-11")[0].id, "act-outro-aparelho");
+
+  // Editado aqui e lá: não sobrescreve nenhum dos dois.
+  driveSync.markProfileMonthDirty(driveUser.id, "2026-11");
+  drive.update(month.id, {}, monthJson(driveUser, "2026-11", [sampleActivity]));
+  const again = await driveSync.pullNewerMonths(DRIVE_SUB);
+  assert.equal(again.conflicts.length, 1);
+  assert.equal(storage.getActivitiesForMonth(driveUser.id, "2026-11")[0].id, "act-outro-aparelho", "local preservado");
+  await assert.rejects(driveSync.pushMonth(DRIVE_SUB, driveUser, "2026-11"), driveSync.DriveConflictError);
+  assert.equal(JSON.parse(drive.files.get(month.id).content).activities[0].id, sampleActivity.id, "Drive preservado");
+
+  // Ficar com este aparelho guarda a versão do Drive como cópia de conflito.
+  await driveSync.keepConflictCopy(DRIVE_SUB, driveUser, "2026-11", again.conflicts[0]);
+  await driveSync.pushMonth(DRIVE_SUB, driveUser, "2026-11", true);
+  const [conflict] = drive.byKind("conflict");
+  assert.equal(JSON.parse(conflict.content).activities[0].id, sampleActivity.id);
+  assert.equal(JSON.parse(drive.files.get(month.id).content).activities[0].id, "act-outro-aparelho");
+});
+
+test("cópia no Drive: arquivo de outro perfil, duplicado ou sem vínculo não sobrescreve nada", async () => {
+  isolatedStorage();
+  googleSession.forgetAccessToken();
+  const drive = fakeDrive();
+  storage.saveProfiles([driveUser]);
+  storage.saveActivitiesForMonth(driveUser.id, "2026-11", [sampleActivity]);
+  const before = storage.getActivitiesForMonth(driveUser.id, "2026-11");
+
+  await assert.rejects(driveSync.pushMonth(DRIVE_SUB, driveUser, "2026-11"), /não está vinculado/);
+  driveSync.linkProfile(DRIVE_SUB, driveUser.id);
+
+  // appProperties dizem que é deste perfil, mas o conteúdo é de outro: recusado.
+  const intruder = { ...driveUser, id: "perfil-intruso", name: "Outra pessoa fictícia" };
+  drive.create({ name: "x.json", appProperties: { petFolha: "month", monthKey: "2026-11", profileId: driveUser.id } }, monthJson(intruder, "2026-11", []));
+  const result = await driveSync.pullNewerMonths(DRIVE_SUB);
+  assert.deepEqual(result.failed, ["2026-11"]);
+  assert.deepEqual(storage.getActivitiesForMonth(driveUser.id, "2026-11"), before);
+  assert.equal(storage.getStoredProfiles().some((profile) => profile.id === intruder.id), false);
+
+  // Duas cópias do mesmo mês: nenhum lado é escolhido em silêncio.
+  drive.create({ name: "y.json", appProperties: { petFolha: "month", monthKey: "2026-11", profileId: driveUser.id } }, monthJson(driveUser, "2026-11", []));
+  assert.deepEqual((await driveSync.pullNewerMonths(DRIVE_SUB)).duplicates, ["2026-11"]);
+  driveSync.markMonthDirty(DRIVE_SUB, "2026-11");
+  await assert.rejects(driveSync.pushMonth(DRIVE_SUB, driveUser, "2026-11"), driveSync.DriveDuplicateError);
+  assert.deepEqual(storage.getActivitiesForMonth(driveUser.id, "2026-11"), before);
+
+  // Cópia do perfil inteiro (1.4) ou de outro mês não entra pela cópia mensal.
+  const profileCopy = storage.exportProfileData(driveUser, {});
+  assert.equal((await monthBackup.applyMonthBackup(profileCopy, { profileId: driveUser.id })).success, false);
+  assert.equal((await monthBackup.applyMonthBackup(monthJson(driveUser, "2026-10", []), { monthKey: "2026-11" })).success, false);
+});
+
+test("cópia no Drive: sessão expirada pede novo login e o token fica só em memória", async () => {
+  isolatedStorage();
+  googleSession.forgetAccessToken();
+  globalThis.fetch = async () => jsonResponse({ error: "Entre com o Google para continuar.", reconnect: true }, 401);
+  await assert.rejects(googleSession.getAccessToken(), googleSession.GoogleAuthError);
+  globalThis.fetch = async () =>
+    jsonResponse({ configured: true, authenticated: true, sub: DRIVE_SUB, email: "pessoa@exemplo.invalid", name: null, picture: null });
+  const session = await googleSession.fetchGoogleSession();
+  assert.deepEqual(session, { configured: true, authenticated: true, sub: DRIVE_SUB, email: "pessoa@exemplo.invalid", name: undefined, picture: undefined });
+  globalThis.fetch = async () => jsonResponse({ configured: false, authenticated: false, sub: null });
+  assert.equal((await googleSession.fetchGoogleSession()).configured, false);
+  globalThis.fetch = async () => { throw new TypeError("offline"); };
+  assert.equal((await googleSession.fetchGoogleSession()).unreachable, true);
+});
+
+test("telas da cópia no Drive: estado, conflito, entrada opcional e link de privacidade", () => {
+  const { SyncStatus } = load("./src/components/SyncStatus.tsx");
+  const { SyncConflictModal } = load("./src/components/SyncConflictModal.tsx");
+  const { GoogleAccess } = load("./src/components/GoogleAccess.tsx");
+  const { SiteFooter } = load("./src/components/SiteFooter.tsx");
+  const base = { pending: 0, lastSynced: undefined, error: "", flush: noop };
+  assert.match(render(React.createElement(SyncStatus, { sync: { ...base, status: "saved" } })), /Drive conectado \(PET Folha\)/);
+  assert.match(render(React.createElement(SyncStatus, { sync: { ...base, status: "offline", pending: 2 } })), /2 meses vão quando voltar/);
+  const reauth = render(React.createElement(SyncStatus, { sync: { ...base, status: "reauth" } }));
+  assert.match(reauth, /href="\/api\/google\/login"/);
+  assert.match(render(React.createElement(SyncStatus, { sync: { ...base, status: "error", error: "x" } })), /aria-label="Tentar enviar de novo"/);
+
+  const conflict = render(React.createElement(SyncConflictModal, {
+    conflict: { monthKey: "2026-11", remote: { fileId: "f1", monthKey: "2026-11", profileId: "p", name: "x", modifiedTime: "2026-11-20T12:00:00Z" } },
+    local: { activities: 2, duration: "3h" },
+    busy: false,
+    onResolve: noop,
+  }));
+  assert.match(conflict, /Novembro\/2026 mudou em dois lugares/);
+  assert.match(conflict, /2 atividades · 3h/);
+  assert.match(conflict, /cópia de conflito/);
+  assert.doesNotMatch(conflict, /aria-label="Fechar"/, "conflito não fecha sem escolha");
+
+  assert.equal(render(React.createElement(GoogleAccess, { session: { configured: false, authenticated: false }, busy: false, onRestore: noop, onLogout: noop })), "");
+  const anonymous = render(React.createElement(GoogleAccess, { session: { configured: true, authenticated: false }, busy: false, onRestore: noop, onLogout: noop }));
+  assert.match(anonymous, /href="\/api\/google\/login"/);
+  assert.match(anonymous, /href="\/privacidade"/);
+  const signed = render(React.createElement(GoogleAccess, { session: { configured: true, authenticated: true, email: "pessoa@exemplo.invalid" }, busy: false, onRestore: noop, onLogout: noop }));
+  assert.match(signed, /Trazer minhas folhas do Drive/);
+  assert.match(signed, /Sair do Google/);
+  assert.match(render(React.createElement(SiteFooter, { onHelp: noop, onFeedback: noop })), /href="\/privacidade"/);
+
+  const privacy = readFileSync(path.join(root, "src/app/privacidade/page.tsx"), "utf8");
+  assert.match(privacy, /drive\.file/);
+  assert.match(privacy, /PROGRAM\.drive\.revokeUrl/);
+  assert.doesNotMatch(privacy, /Clima|@gmail\.com/, "texto próprio do PET-SD, sem contato do projeto original");
+});

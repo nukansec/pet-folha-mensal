@@ -767,9 +767,10 @@ test("cópias com comprovantes levam os originais e a restauração reverte falh
 test("novidades mostram data de publicação nos dois temas", async ({ page }, testInfo) => {
   await page.goto("/");
   const section = page.getByRole("region", { name: "Novidades do site" });
-  await expect(section.getByRole("heading", { name: "Concluir confere a CH e meta síncrona na visão Semanal" })).toBeVisible();
-  await expect(section.getByText("Última atualização", { exact: false })).toContainText("19 de novembro de 2026");
+  await expect(section.getByRole("heading", { name: "Cópia opcional no Google Drive" })).toBeVisible();
+  await expect(section.getByText("Última atualização", { exact: false })).toContainText("16 de dezembro de 2026");
   await section.getByText("Ver histórico de atualizações", { exact: true }).click();
+  await expect(section.getByRole("heading", { name: "Concluir confere a CH e meta síncrona na visão Semanal" })).toBeVisible();
   await expect(section.getByRole("heading", { name: "Meta síncrona e preenchimento pelo histórico" })).toBeVisible();
   await expect(section.getByRole("heading", { name: "Datas livres, folha em Word e assinatura gov.br" })).toBeVisible();
   await expect(section.getByRole("heading", { name: "Ajustes para o celular" })).toBeVisible();
