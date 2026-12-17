@@ -429,7 +429,12 @@ export function LandingPage({
           <div className="file-guide-intro">
             <p className="section-kicker">O que guardar</p>
             <h2 id="files-title">Dois arquivos, cada um com sua função.</h2>
-            <p className="file-guide-tip">Ao terminar o mês, guarde os dois: o PDF para assinatura e o JSON para manter uma cópia editável. Não há sincronização entre aparelhos.</p>
+            <p className="file-guide-tip">
+              Ao terminar o mês, guarde os dois: o PDF para assinatura e o JSON para manter uma cópia editável.{" "}
+              {googleAccess
+                ? `Com o Google, o JSON de cada mês também fica na pasta ${PROGRAM.drive.folderName} do seu Drive.`
+                : "Não há sincronização entre aparelhos."}
+            </p>
           </div>
           <div className="file-guide-item">
             <FileText size={24} aria-hidden="true" />

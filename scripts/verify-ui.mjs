@@ -530,9 +530,9 @@ test("entrada apresenta acesso e explicação visível do JSON e PDF antes do FA
   assert.doesNotMatch(html, /hubfrequencia@gmail.com|Ver preços/);
 });
 
-test("FAQ compartilhado tem nove perguntas (perfis e visão semanal incluídas) e ajuda usa o diálogo comum", () => {
+test("FAQ compartilhado tem treze perguntas (perfis, visão semanal e uso com Google incluídos) e ajuda usa o diálogo comum", () => {
   const html = renderToStaticMarkup(React.createElement(FAQ));
-  assert.equal((html.match(/<details>/g) || []).length, 9);
+  assert.equal((html.match(/<details>/g) || []).length, 13);
   assert.match(html, /Como troco, edito ou excluo um perfil\?/);
   assert.match(html, /O que é a visão semanal\?/);
   const help = render(
@@ -540,7 +540,7 @@ test("FAQ compartilhado tem nove perguntas (perfis e visão semanal incluídas) 
   );
   assert.match(help, /<dialog/);
   assert.match(help, /class="pet-dialog screen-only"/);
-  assert.equal((help.match(/<details>/g) || []).length, 9);
+  assert.equal((help.match(/<details>/g) || []).length, 13);
 });
 
 test("painel mantém backup acessível sem ocultar ações em telas menores", () => {
@@ -2142,5 +2142,20 @@ test("telas da cópia no Drive: estado, conflito, entrada opcional e link de pri
   const privacy = readFileSync(path.join(root, "src/app/privacidade/page.tsx"), "utf8");
   assert.match(privacy, /drive\.file/);
   assert.match(privacy, /PROGRAM\.drive\.revokeUrl/);
-  assert.doesNotMatch(privacy, /Clima|@gmail\.com/, "texto próprio do PET-SD, sem contato do projeto original");
+  assert.doesNotMatch(privacy, /Clima|@gmail\.com/, "texto próprio do PET-SD; o contato vem da config");
+  assert.match(privacy, /PROGRAM\.links\.privacyContact/);
+
+  const { syncStatusText } = load("./src/components/SyncStatus.tsx");
+  const now = Date.parse("2026-11-18T15:00:00Z");
+  assert.equal(syncStatusText({ status: "saved", pending: 0, lastSynced: "2026-11-18T14:55:00Z" }, now), "Salvo no Drive · há 5 min");
+  assert.equal(syncStatusText({ status: "reauth", pending: 0 }, now), "Cópia no Drive parada");
+  assert.equal(syncStatusText({ status: "offline", pending: 1 }, now), "Sem conexão · 1 mês vai quando voltar");
+
+  const { FAQ } = load("./src/components/Help.tsx");
+  const faq = render(React.createElement(FAQ));
+  assert.match(faq, /Trazer minhas folhas do Drive/);
+  assert.match(faq, /drive\.file/);
+  assert.match(faq, /myaccount\.google\.com\/permissions/);
+  assert.match(faq, /Este app é oficial\?/);
+  assert.doesNotMatch(faq, /Nada é enviado a um servidor|Não há sincronização automática/);
 });
