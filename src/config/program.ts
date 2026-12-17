@@ -90,6 +90,17 @@ export const PROGRAM = {
     photoProof: false as boolean,
   },
 
+  /**
+   * Cópia opcional no Google Drive do próprio participante (ADR 0004). O app
+   * só enxerga o que ele mesmo criou (escopo drive.file).
+   */
+  drive: {
+    /** Pasta criada pelo app no Drive de quem entra com o Google. */
+    folderName: "PET Folha",
+    /** Onde a pessoa revoga o acesso do app à conta Google. */
+    revokeUrl: "https://myaccount.google.com/permissions",
+  },
+
   /** Edital, item 9.1.4: no mínimo 8 h semanais. */
   weeklyReferenceHours: 8,
 
