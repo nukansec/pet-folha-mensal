@@ -607,3 +607,31 @@
     font-size: 13px;
   }
 }
+
+/* Estado da cópia no Drive no celular: linha própria, numa linha só, acima de
+   Salvar · Restaurar · Concluir (antes virava uma 4ª célula da grade de 3
+   colunas, quebrava em 3 linhas e empurrava Concluir para outra linha). */
+@media (max-width: 767px) {
+  .backup-tools > .sync-status {
+    grid-column: 1 / -1;
+    justify-content: center;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .backup-tools > .sync-status > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* O topo não é fixo no celular: o menu do participante cresce com a página
+     em vez de rolar por dentro (Sair e a nota ficavam escondidos). */
+  .participant-menu-list {
+    max-height: none;
+    overflow-y: visible;
+  }
+}
+@media (max-width: 299px) {
+  .backup-tools > .sync-status {
+    white-space: normal;
+  }
+}
