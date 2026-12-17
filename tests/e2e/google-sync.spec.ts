@@ -291,17 +291,22 @@ test("salvar folha no Drive sobe o .docx e repete no mesmo arquivo", async ({ pa
   await page.goto("/");
   await expect.poll(() => drive.byKind("month").length, { timeout: 10_000 }).toBe(1);
   await page.getByRole("button", { name: "Folha oficial" }).click();
-  const save = page.getByRole("button", { name: "Salvar folha no Drive" });
+  const more = page.getByRole("button", { name: "Salvar e enviar", exact: true });
+  const save = page.getByRole("menuitem", { name: "Salvar folha no Drive" });
 
   google.rejectNextDocx = true;
+  await more.click();
   await save.click();
   const failure = page.getByRole("dialog", { name: "Não foi possível salvar no Drive" });
   await expect(failure).toBeVisible();
   await failure.getByRole("button").first().click();
   expect(drive.byKind("sheetDocx")).toHaveLength(0);
 
+  await more.click();
   await save.click();
-  const open = page.getByRole("link", { name: "Abrir folha no Drive" });
+  await expect(more).toHaveText("Salvar e enviar");
+  await more.click();
+  const open = page.getByRole("menuitem", { name: "Abrir folha no Drive" });
   await expect(open).toBeVisible();
   const [docx] = drive.byKind("sheetDocx");
   expect(docx.content).toBe("PK");
@@ -310,6 +315,7 @@ test("salvar folha no Drive sobe o .docx e repete no mesmo arquivo", async ({ pa
   expect(docx.appProperties).toEqual({ petFolha: "sheetDocx", monthKey: "2026-11", profileId: profile.id });
   await expect(open).toHaveAttribute("href", `https://drive.google.com/file/d/${docx.id}/view`);
 
+  await expect(open).toHaveAttribute("target", "_blank");
   const firstModified = docx.modifiedTime;
   await save.click();
   await expect.poll(() => drive.byKind("sheetDocx")[0].modifiedTime).not.toBe(firstModified);

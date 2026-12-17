@@ -97,6 +97,7 @@ import { HelpModal } from "@/components/Help";
 import { GoogleAccess } from "@/components/GoogleAccess";
 import { SyncStatus } from "@/components/SyncStatus";
 import { SyncConflictModal } from "@/components/SyncConflictModal";
+import { ActionMenu } from "@/components/ActionMenu";
 import {
   DeleteProfileModal,
   type DeleteProfileSummary,
@@ -1472,7 +1473,9 @@ export default function Home() {
                   </button>
                 </div>
 
-                {/* Um só botão primário (imprimir); downloads e Voltar são secundários. */}
+                {/* Um só botão primário (Imprimir). Downloads, Drive e assinatura
+                    ficam num menu, para a barra caber numa linha no desktop e
+                    não virar uma pilha de botões no celular; Voltar é discreto. */}
                 <div className="sheet-actions">
                   <button
                     onClick={() => void handlePrint()}
@@ -1484,81 +1487,76 @@ export default function Home() {
                     <Printer size={18} aria-hidden="true" />
                     <span>{preparingPrint ? "Preparando…" : "Imprimir"}</span>
                   </button>
-                  {!showBlankTemplate && (
-                    <button
-                      type="button"
-                      onClick={() => void handleDownloadDocx()}
-                      className="secondary-button"
-                      title="Baixar esta folha preenchida em Word, para editar ou completar à mão"
-                    >
-                      <Download size={16} aria-hidden="true" />
-                      <span>Baixar .docx</span>
-                    </button>
-                  )}
-                  {!showBlankTemplate && driveLinked && (
-                    <button
-                      type="button"
-                      onClick={() => void handleSaveDocxToDrive()}
-                      disabled={driveBusy}
-                      aria-busy={driveBusy}
-                      className="secondary-button"
-                      title={`Salvar esta folha em Word na pasta ${PROGRAM.drive.folderName} do seu Google Drive`}
-                    >
-                      <CloudUpload size={16} aria-hidden="true" />
-                      <span>{driveBusy ? "Salvando…" : "Salvar folha no Drive"}</span>
-                    </button>
-                  )}
-                  {!showBlankTemplate &&
-                    driveSheet?.profileId === activeUser.id &&
-                    driveSheet.monthKey === monthKey && (
-                      <a
-                        href={driveSheet.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="secondary-button"
-                        title="Abrir a folha salva no Google Drive (nova aba)"
-                      >
-                        <ExternalLink size={16} aria-hidden="true" />
-                        <span>Abrir folha no Drive</span>
-                      </a>
-                    )}
-                  {!showBlankTemplate && (
-                    <a
-                      href={PROGRAM.links.govSignature}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="secondary-button"
-                      title="Assinatura eletrônica gratuita do gov.br (abre em nova aba)"
-                    >
-                      <ExternalLink size={16} aria-hidden="true" />
-                      <span>Assinar no gov.br</span>
-                    </a>
-                  )}
-                  {showBlankTemplate && (
-                    <a
-                      href={PROGRAM.sheet.blankTemplateDocx}
-                      download
-                      className="secondary-button"
-                      title="Baixar o modelo em branco (Word)"
-                    >
-                      <Download size={16} aria-hidden="true" />
-                      <span>Baixar .docx</span>
-                    </a>
-                  )}
-                  {showBlankTemplate && (
-                    <a
-                      href={PROGRAM.sheet.blankTemplatePdf}
-                      download
-                      className="secondary-button"
-                      title="Baixar o modelo em branco (PDF)"
-                    >
-                      <Download size={16} aria-hidden="true" />
-                      <span>Baixar PDF</span>
-                    </a>
-                  )}
+                  <ActionMenu
+                    key={showBlankTemplate ? "blank" : "sheet"}
+                    className="sheet-more"
+                    label={showBlankTemplate ? "Baixar modelo" : "Salvar e enviar"}
+                    icon={<Download size={16} aria-hidden="true" />}
+                    busy={driveBusy}
+                    busyLabel="Salvando no Drive…"
+                    items={
+                      showBlankTemplate
+                        ? [
+                            {
+                              label: "Baixar .docx",
+                              icon: <Download size={18} aria-hidden="true" />,
+                              href: PROGRAM.sheet.blankTemplateDocx,
+                              download: true,
+                              title: "Baixar o modelo em branco (Word)",
+                            },
+                            {
+                              label: "Baixar PDF",
+                              icon: <Download size={18} aria-hidden="true" />,
+                              href: PROGRAM.sheet.blankTemplatePdf,
+                              download: true,
+                              title: "Baixar o modelo em branco (PDF)",
+                            },
+                          ]
+                        : [
+                            {
+                              label: "Baixar .docx",
+                              icon: <Download size={18} aria-hidden="true" />,
+                              onSelect: () => void handleDownloadDocx(),
+                              title: "Baixar esta folha preenchida em Word, para editar ou completar à mão",
+                            },
+                            ...(driveLinked
+                              ? [
+                                  {
+                                    label: "Salvar folha no Drive",
+                                    icon: <CloudUpload size={18} aria-hidden="true" />,
+                                    onSelect: () => void handleSaveDocxToDrive(),
+                                    disabled: driveBusy,
+                                    title: `Salvar esta folha em Word na pasta ${PROGRAM.drive.folderName} do seu Google Drive`,
+                                  },
+                                ]
+                              : []),
+                            ...(driveLinked &&
+                            driveSheet?.profileId === activeUser.id &&
+                            driveSheet.monthKey === monthKey
+                              ? [
+                                  {
+                                    label: "Abrir folha no Drive",
+                                    icon: <ExternalLink size={18} aria-hidden="true" />,
+                                    href: driveSheet.url,
+                                    external: true,
+                                    title: "Abrir a folha salva no Google Drive (nova aba)",
+                                  },
+                                ]
+                              : []),
+                            {
+                              label: "Assinar no gov.br",
+                              icon: <ExternalLink size={18} aria-hidden="true" />,
+                              href: PROGRAM.links.govSignature,
+                              external: true,
+                              title: "Assinatura eletrônica gratuita do gov.br (abre em nova aba)",
+                            },
+                          ]
+                    }
+                  />
                   <button
+                    type="button"
                     onClick={() => setActiveTab("dashboard")}
-                    className="secondary-button sheet-back"
+                    className="sheet-back"
                   >
                     <ArrowLeft size={16} aria-hidden="true" />
                     Voltar

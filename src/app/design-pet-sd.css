@@ -1798,3 +1798,103 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+/* ---------- Folha oficial: menu "Salvar e enviar" e Voltar discreto ---------- */
+.action-menu {
+  position: relative;
+  display: inline-flex;
+}
+.action-menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  white-space: nowrap;
+}
+.action-menu-chevron {
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+.action-menu-button[aria-expanded="true"] .action-menu-chevron {
+  transform: rotate(180deg);
+}
+.action-menu-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  display: grid;
+  gap: 2px;
+  min-width: 260px;
+  padding: 6px;
+  border: 1px solid var(--control-border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--page-shadow);
+}
+.sheet-toolbar .action-menu-list [role="menuitem"] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  white-space: normal;
+  overflow-wrap: normal;
+}
+.action-menu-list [role="menuitem"] svg {
+  flex-shrink: 0;
+  color: var(--brand-text);
+}
+.sheet-toolbar .action-menu-list [role="menuitem"]:hover,
+.sheet-toolbar .action-menu-list [role="menuitem"]:focus-visible {
+  background: var(--brand-soft);
+  color: var(--brand-text);
+}
+.action-menu-list [role="menuitem"]:focus-visible {
+  outline-offset: -3px;
+}
+.action-menu-list [role="menuitem"][aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.sheet-toolbar .sheet-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+}
+.sheet-toolbar .sheet-back:hover {
+  background: var(--brand-soft);
+  color: var(--brand-text);
+}
+@media (max-width: 639px) {
+  .sheet-actions > .sheet-more {
+    grid-column: 1 / -1;
+  }
+  .sheet-more .action-menu-button {
+    width: 100%;
+  }
+  /* O menu ocupa a largura da barra: nada sai da tela à esquerda. */
+  .sheet-more .action-menu-list {
+    left: 0;
+    right: 0;
+    min-width: 0;
+  }
+}

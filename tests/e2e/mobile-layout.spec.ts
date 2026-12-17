@@ -147,11 +147,68 @@ for (const viewport of [
       await page.getByRole("button", { name: "Folha oficial", exact: true }).click();
       await expect(page.locator(".sheet-stage .official-sheet")).toBeVisible();
       expect(await layoutProblems(page), "folha").toEqual([]);
+      await page.getByRole("button", { name: "Salvar e enviar", exact: true }).click();
+      expect(await layoutProblems(page), "menu salvar e enviar").toEqual([]);
+      await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "Modelo em branco", exact: true }).click();
       expect(await layoutProblems(page), "modelo em branco").toEqual([]);
+      await page.getByRole("button", { name: "Baixar modelo", exact: true }).click();
+      expect(await layoutProblems(page), "menu baixar modelo").toEqual([]);
     });
   });
 }
+
+// Roda nos dois projetos: desktop (1440 px) e iPhone 13 (toque).
+test.describe("ações da folha oficial", () => {
+  test("Imprimir em destaque; o resto num menu acessível que cabe na tela", async ({ page }) => {
+    await seed(page);
+    await page.getByRole("button", { name: "Folha oficial", exact: true }).click();
+    const actions = page.locator(".sheet-actions");
+    await expect(actions.locator(".primary-button")).toHaveText("Imprimir");
+    const back = actions.getByRole("button", { name: "Voltar", exact: true });
+    await expect(back).not.toHaveClass(/secondary-button|primary-button/);
+
+    const more = page.getByRole("button", { name: "Salvar e enviar", exact: true });
+    await expect(more).toHaveAttribute("aria-haspopup", "menu");
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    await more.click();
+    await expect(more).toHaveAttribute("aria-expanded", "true");
+    const menu = page.getByRole("menu", { name: "Salvar e enviar" });
+    const items = menu.getByRole("menuitem");
+    // Sem login com Google, os itens do Drive não aparecem.
+    await expect(items).toHaveText(["Baixar .docx", "Assinar no gov.br"]);
+    await expect(items.first()).toBeFocused();
+    expect(await layoutProblems(page)).toEqual([]);
+    const vw = await page.evaluate(() => document.documentElement.clientWidth);
+    const box = (await menu.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(vw + 1);
+
+    // Teclado: setas circulam, End/Home, Esc fecha e devolve o foco.
+    await page.keyboard.press("ArrowDown");
+    await expect(items.nth(1)).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(items.first()).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(items.last()).toBeFocused();
+    await page.keyboard.press("Home");
+    await expect(items.first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(more).toBeFocused();
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    await page.keyboard.press("ArrowDown");
+    await expect(items.first()).toBeFocused();
+
+    // Clique (ou toque) fora fecha.
+    await page.locator(".sheet-stage").click({ position: { x: 5, y: 5 } });
+    await expect(menu).toBeHidden();
+
+    // Voltar continua levando ao painel.
+    await back.click();
+    await expect(page.getByRole("button", { name: "Adicionar atividade", exact: true })).toBeVisible();
+  });
+});
 
 test.describe("B1–B6", () => {
   test.use({ viewport: { width: 360, height: 740 } });
@@ -257,7 +314,7 @@ test.describe("B1–B6", () => {
     expect(await primaries()).toBe(1);
     await page.getByRole("button", { name: "Modelo em branco", exact: true }).click();
     expect(await primaries()).toBe(1);
-    await expect(page.getByRole("link", { name: "Baixar .docx" })).toHaveClass(/secondary-button/);
+    await expect(page.getByRole("button", { name: "Baixar modelo", exact: true })).toHaveClass(/secondary-button/);
   });
 
   test("B6: a prévia mostra a faixa de logos, cabe na largura e abre em tamanho real; a impressão não muda", async ({ page }) => {

@@ -1028,12 +1028,27 @@ test("data livre: 26/10 na folha de Novembro, folha em Word e assinatura gov.br"
   const sheet = page.locator(".sheet-stage .official-sheet");
   await expect(sheet).toContainText("26/10");
   await expect(sheet).toContainText("Total de CH no mês: 1h30");
-  // Minha folha: Imprimir · Baixar .docx · Assinar no gov.br · Voltar (sem Baixar PDF).
-  await expect(page.locator(".sheet-actions > *")).toHaveText(["Imprimir", "Baixar .docx", "Assinar no gov.br", "Voltar"]);
+  // Barra: Imprimir (principal) · menu de salvar e enviar · Voltar discreto.
+  await expect(page.locator(".sheet-actions > *")).toHaveText(["Imprimir", "Salvar e enviar", "Voltar"]);
+  const more = page.getByRole("button", { name: "Salvar e enviar", exact: true });
+  await more.click();
+  // Minha folha: Baixar .docx · Assinar no gov.br (sem Baixar PDF; sem Drive quando não há login).
+  await expect(page.getByRole("menu", { name: "Salvar e enviar" }).getByRole("menuitem")).toHaveText([
+    "Baixar .docx",
+    "Assinar no gov.br",
+  ]);
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Modelo em branco", exact: true }).click();
-  await expect(page.locator(".sheet-actions > *")).toHaveText(["Imprimir", "Baixar .docx", "Baixar PDF", "Voltar"]);
+  await expect(page.locator(".sheet-actions > *")).toHaveText(["Imprimir", "Baixar modelo", "Voltar"]);
+  await page.getByRole("button", { name: "Baixar modelo", exact: true }).click();
+  await expect(page.getByRole("menu", { name: "Baixar modelo" }).getByRole("menuitem")).toHaveText([
+    "Baixar .docx",
+    "Baixar PDF",
+  ]);
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Minha folha", exact: true }).click();
-  const gov = page.getByRole("link", { name: "Assinar no gov.br" });
+  await more.click();
+  const gov = page.getByRole("menuitem", { name: "Assinar no gov.br" });
   await expect(gov).toHaveAttribute("href", "https://www.gov.br/pt-br/servicos/assinatura-eletronica");
   await expect(gov).toHaveAttribute("target", "_blank");
   await expect(gov).toHaveAttribute("rel", "noopener noreferrer");
@@ -1043,7 +1058,7 @@ test("data livre: 26/10 na folha de Novembro, folha em Word e assinatura gov.br"
     Object.defineProperty(window, "showSaveFilePicker", { configurable: true, value: undefined }),
   );
   const downloadPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Baixar .docx", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Baixar .docx", exact: true }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe("folha-pet-sd-participante-sintetico-2026-11.docx");
   const { unzipSync, strFromU8 } = await import("fflate");
