@@ -408,4 +408,9 @@ test("página de privacidade explica o escopo drive.file e como revogar", async 
     "href",
     "https://myaccount.google.com/permissions",
   );
+  for (const heading of ["Quem é responsável", "Quais dados o app usa e para quê", "Onde os dados ficam", "Compartilhamento", "Por quanto tempo e como apagar", "Seus direitos (LGPD)"])
+    await expect(page.getByRole("heading", { name: heading, level: 2 })).toBeVisible();
+  const contact = page.getByRole("link", { name: "petsaudedigital.ufg.gat1@gmail.com" }).first();
+  await expect(contact).toHaveAttribute("href", "mailto:petsaudedigital.ufg.gat1@gmail.com");
+  await expect(page.getByText("Atualizada em 17 de dezembro de 2026.")).toBeVisible();
 });

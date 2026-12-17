@@ -193,6 +193,20 @@ export const PROGRAM = {
     repository: "https://github.com/nukansec/pet-folha-mensal",
     /** Endereço público do app (base das URLs absolutas do Open Graph). */
     site: "https://pet-sd-folha-mensal.vercel.app",
+    /**
+     * Contato público da política de privacidade (/privacidade) e da tela de
+     * consentimento do Google: e-mail institucional do GAT 1, autorizado pelo
+     * mantenedor para uso público.
+     */
+    privacyContact: "petsaudedigital.ufg.gat1@gmail.com",
+  },
+
+  /** Política de privacidade (/privacidade): quem responde pelo app e quando o texto mudou. */
+  privacy: {
+    /** Condição e afiliação de quem mantém o app (o nome vem de `author`). */
+    maintainerRole: "Monitor bolsista do PET-SD/UFG (GAT 1), Ministério da Saúde/UFG",
+    /** Data da última atualização do texto, AAAA-MM-DD. */
+    updatedAt: "2026-12-17",
   },
 
   /** Autor desta versão (adaptação PET-SD), com LinkedIn como os créditos do original. Aparece no rodapé e no README. */
