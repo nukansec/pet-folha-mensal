@@ -17,7 +17,7 @@ Pela CLI, opcionalmente: `npx vercel` (pré-visualização) e `npx vercel --prod
 
 ## 2. Variáveis de ambiente
 
-O app abre sem variáveis. Elas só liberam o **painel de configurações locais**
+O app abre sem variáveis. `ADMIN_*` liberam o **painel de configurações locais**
 (GATs, perfis e modelos); sem elas, o painel fica fechado.
 
 | Variável | Para quê |
@@ -36,8 +36,65 @@ openssl rand -hex 32                                    # ADMIN_SESSION_SECRET
   ao navegador.
 - Para desenvolvimento local, copie `.env.example` para `.env.local` e preencha;
   `.env*` está no `.gitignore`.
+- As variáveis do login com Google estão na seção 3.
 
-## 3. Endereço
+## 3. Login com Google
+
+As rotas `/api/google/*` existem, mas **nada na interface as usa ainda** (Fase 1).
+Sem as quatro variáveis, o login fica desligado e o app funciona igual. Decisão e
+desenho: [ADR 0003](adr/0003-login-google-no-servidor.md).
+
+### 3.1 Google Cloud
+
+1. Em [console.cloud.google.com](https://console.cloud.google.com), crie um
+   projeto para o app.
+2. **APIs e serviços → Biblioteca:** ative a **Google Drive API**.
+3. **Tela de consentimento OAuth** (Google Auth Platform): tipo **Externo**; nome
+   do app, e-mail de suporte, página inicial (o endereço de produção) e contato do
+   desenvolvedor. Escopos: `openid`, `.../auth/userinfo.email`,
+   `.../auth/userinfo.profile` e `.../auth/drive.file`. Enquanto estiver em
+   **Teste**, só os usuários de teste cadastrados entram e o refresh token vence
+   em 7 dias; para uso real, publique (**Em produção**).
+4. **Credenciais → Criar credenciais → ID do cliente OAuth**, tipo
+   **Aplicativo da Web**. Em **URIs de redirecionamento autorizados**:
+   - `https://pet-sd-folha-mensal.vercel.app/api/google/callback` (produção);
+   - `http://localhost:5000/api/google/callback` (desenvolvimento, `npm run dev`).
+
+   Não é preciso preencher "Origens JavaScript autorizadas". O servidor monta o
+   `redirect_uri` só a partir de `GOOGLE_REDIRECT_ORIGIN`, nunca do cabeçalho
+   `Host` da requisição, e só inicia o login quando a pessoa está nessa mesma
+   origem. URLs de pré-visualização da Vercel não fazem login (o app segue
+   funcionando sem ele).
+5. Copie o **ID do cliente** e a **chave secreta do cliente**.
+
+### 3.2 Variáveis
+
+| Variável | Para quê |
+|---|---|
+| `GOOGLE_CLIENT_ID` | ID do cliente OAuth (Aplicativo da Web) |
+| `GOOGLE_CLIENT_SECRET` | chave secreta do mesmo cliente; só no servidor |
+| `GOOGLE_SESSION_SECRET` | segredo aleatório (mínimo de 32 bytes) que cifra o cookie de sessão |
+| `GOOGLE_REDIRECT_ORIGIN` | origem única do `redirect_uri`, sem barra final: `https://pet-sd-folha-mensal.vercel.app` em produção, `http://localhost:5000` no computador. Em produção só aceita `https` e recusa `localhost`; valor malformado desliga o login |
+
+```bash
+openssl rand -hex 32    # GOOGLE_SESSION_SECRET
+```
+
+- Na Vercel: **Settings → Environment Variables**, só em **Production** (não em
+  Preview), marcando `GOOGLE_CLIENT_SECRET` e `GOOGLE_SESSION_SECRET` como
+  **Sensitive**. Faça um novo deploy depois de salvar.
+- Use valores de `GOOGLE_SESSION_SECRET` diferentes em produção e no computador.
+- No computador: no `.env.local`, nunca no `.env.example`.
+- Trocar `GOOGLE_SESSION_SECRET` desconecta todo mundo; trocar a chave secreta do
+  cliente invalida os refresh tokens emitidos com ela.
+- Ao trocar o domínio de produção (seção 4), troque também
+  `GOOGLE_REDIRECT_ORIGIN` e o URI cadastrado no Google.
+- Teste local: `npm run dev`, abra `http://localhost:5000/api/google/login`
+  (com `localhost`, não `127.0.0.1`, para bater com a variável),
+  entre e confira `http://localhost:5000/api/google/session`
+  (`authenticated: true`).
+
+## 4. Endereço
 
 Produção: **https://pet-sd-folha-mensal.vercel.app**. O endereço anterior
 (`pet-folha-mensal-three.vercel.app`, endereço antigo) foi trocado em
@@ -49,18 +106,18 @@ links antigos continuam funcionando. No código, o endereço fica só em
 compartilhamento). Ao trocar de novo: atualizar o domínio na Vercel e esse
 campo; `npm run test:ui` falha se outro arquivo de `src/` tiver um `vercel.app`.
 
-## 4. Analytics
+## 5. Analytics
 
 `<Analytics />` (`@vercel/analytics`) está em `src/app/layout.tsx`. Para ver os
 dados, ative **Analytics** no painel do projeto na Vercel. A coleta é agregada e
 sem cookies.
 
-## 5. Impressão
+## 6. Impressão
 
 A folha é gerada no navegador do participante (`@page { size: letter landscape }`),
 sem funções serverless nem navegador no servidor.
 
-## 6. Antes de divulgar
+## 7. Antes de divulgar
 
 - Conferir o CI verde no PR e a pré-visualização da Vercel.
 - Aprovar a identidade visual (logo, cores, faixa de logos) com a coordenação
