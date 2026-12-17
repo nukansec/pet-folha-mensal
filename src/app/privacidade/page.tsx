@@ -105,7 +105,9 @@ export default function PrivacyPage() {
         <h2>Estatísticas de acesso</h2>
         <p>
           O site usa o Vercel Analytics para contar visitas de forma agregada, sem cookies de rastreamento e sem
-          acesso ao conteúdo da sua folha.
+          acesso ao conteúdo da sua folha. Segundo a Vercel, cada visita registra a página visitada, a página de
+          origem, o país, o navegador, o sistema e o tipo de aparelho; o endereço IP não é guardado. O app não
+          envia eventos próprios: nada do que você registra na folha vai para essas estatísticas.
         </p>
 
         <h2>Por quanto tempo e como apagar</h2>
