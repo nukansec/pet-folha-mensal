@@ -1,14 +1,30 @@
 "use client";
 
 import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { ChevronDown, Download, LogOut, Pencil, Users } from "lucide-react";
+import { ChevronDown, Download, LogOut, Pencil, Upload, Users } from "lucide-react";
 import { UserProfile } from "@/types";
 
-/** Item extra do menu (ex.: conta Google), inserido antes de "Sair". */
+/** Item da seção Google Drive do menu. */
 export interface ParticipantMenuItem {
   label: string;
   icon: ReactNode;
   action: () => void;
+}
+
+/**
+ * Seção Google Drive do menu. Sem `account`, a pessoa não entrou: o menu mostra
+ * `hint` (o benefício) e os itens (Entrar com Google). Com `account`, mostra a
+ * inicial, o e-mail, o estado da cópia e os itens (pasta, Sair do Google).
+ */
+export interface ParticipantMenuGoogle {
+  account?: {
+    email?: string;
+    name?: string;
+    /** Estado da cópia, calculado na hora em que o menu abre. */
+    status?: (now: number) => string;
+  };
+  hint?: string;
+  items: ParticipantMenuItem[];
 }
 
 export interface ParticipantMenuProps {
@@ -17,8 +33,10 @@ export interface ParticipantMenuProps {
   onEditProfile: () => void;
   onSwitchParticipant: () => void;
   onSaveCopy: () => void;
+  onRestoreCopy: () => void;
   onSignOut: () => void;
-  extraItems?: ParticipantMenuItem[];
+  /** Ausente quando o login com Google não está configurado no servidor. */
+  google?: ParticipantMenuGoogle;
 }
 
 /**
@@ -34,14 +52,17 @@ export function ParticipantMenu({
   onEditProfile,
   onSwitchParticipant,
   onSaveCopy,
+  onRestoreCopy,
   onSignOut,
-  extraItems = [],
+  google,
 }: ParticipantMenuProps) {
   const [open, setOpen] = useState(false);
+  const [openedAt, setOpenedAt] = useState(0);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
+  const sectionId = useId();
 
   const items = () =>
     Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
@@ -93,6 +114,19 @@ export function ParticipantMenu({
     </button>
   );
 
+  // Seção com rótulo curto e divisor acima (role="group" dentro do menu).
+  const section = (key: string, label: string, children: ReactNode, first = false) => (
+    <>
+      {!first && <div role="separator" className="participant-menu-separator" />}
+      <div role="group" aria-labelledby={`${sectionId}-${key}`} className="participant-menu-section">
+        <p role="presentation" id={`${sectionId}-${key}`} className="participant-menu-label">
+          {label}
+        </p>
+        {children}
+      </div>
+    </>
+  );
+
   return (
     <div className="participant-menu" ref={rootRef}>
       <button
@@ -102,10 +136,14 @@ export function ParticipantMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          setOpenedAt(Date.now());
+          setOpen((value) => !value);
+        }}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
+            setOpenedAt(Date.now());
             setOpen(true);
           }
         }}
@@ -134,13 +172,51 @@ export function ParticipantMenu({
           <p role="none" className="participant-menu-info">
             GAT {user.gatNumber} · {gatName}
           </p>
-          {item("Editar identificação", <Pencil size={18} aria-hidden="true" />, onEditProfile)}
-          {item("Trocar participante", <Users size={18} aria-hidden="true" />, onSwitchParticipant)}
-          {item("Salvar cópia", <Download size={18} aria-hidden="true" />, onSaveCopy)}
-          {extraItems.map((extra) => (
-            <Fragment key={extra.label}>{item(extra.label, extra.icon, extra.action)}</Fragment>
-          ))}
-          {item("Sair", <LogOut size={18} aria-hidden="true" />, onSignOut)}
+          {section("identidade", "Identidade", <>
+            {item("Editar identificação", <Pencil size={18} aria-hidden="true" />, onEditProfile)}
+            {item("Trocar participante", <Users size={18} aria-hidden="true" />, onSwitchParticipant)}
+          </>, true)}
+          {section("dados", "Meus dados", <>
+            {item("Salvar cópia", <Download size={18} aria-hidden="true" />, onSaveCopy)}
+            {item("Restaurar cópia", <Upload size={18} aria-hidden="true" />, onRestoreCopy)}
+          </>)}
+          {google &&
+            section("google", "Google Drive", <>
+              {google.account ? (
+                <div role="none" className="participant-menu-account" title={google.account.email}>
+                  <span aria-hidden="true" className="participant-menu-avatar">
+                    {(google.account.name || google.account.email || "G").trim().charAt(0).toUpperCase()}
+                  </span>
+                  <span>
+                    <strong>{google.account.email || google.account.name || "Conta Google"}</strong>
+                    {google.account.status && <small>{google.account.status(openedAt)}</small>}
+                  </span>
+                </div>
+              ) : (
+                google.hint && (
+                  <p role="none" className="participant-menu-hint">
+                    {google.hint}
+                  </p>
+                )
+              )}
+              {google.items.map((extra) => (
+                <Fragment key={extra.label}>{item(extra.label, extra.icon, extra.action)}</Fragment>
+              ))}
+            </>)}
+          <div role="separator" className="participant-menu-separator" />
+          <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            className="participant-menu-exit"
+            onClick={() => choose(onSignOut)}
+          >
+            <LogOut size={18} aria-hidden="true" />
+            <span>Sair</span>
+          </button>
+          <p role="none" className="participant-menu-hint participant-menu-exit-hint">
+            Fecha o participante; os dados ficam neste navegador.
+          </p>
         </div>
       )}
     </div>

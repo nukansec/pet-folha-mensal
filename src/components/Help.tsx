@@ -11,7 +11,7 @@ const questions = [
   ],
   [
     "Como troco, edito ou excluo um perfil?",
-    "Na folha, toque no seu nome no topo: o menu tem Editar identificação, Trocar participante, Salvar cópia e Sair. Na entrada, em “Continuar”, cada perfil tem Abrir, Editar e Excluir. Excluir apaga do navegador o perfil, as atividades de todos os meses e os comprovantes; antes, salve a cópia do perfil inteiro, que “Restaurar cópia” traz de volta.",
+    "Na folha, toque no seu nome no topo: o menu tem Identidade (Editar identificação, Trocar participante), Meus dados (Salvar e Restaurar cópia), Google Drive, quando disponível, e Sair. Na entrada, em “Continuar”, cada perfil tem Abrir, Editar e Excluir. Excluir apaga do navegador o perfil, as atividades de todos os meses e os comprovantes; antes, salve a cópia do perfil inteiro, que “Restaurar cópia” traz de volta.",
   ],
   [
     "O que é a visão semanal?",
@@ -22,12 +22,28 @@ const questions = [
     `O JSON é a cópia editável da sua folha: guarda sua identificação, atividades${PROGRAM.features.photoProof ? " e comprovantes" : ""}. Use “Restaurar cópia” e selecione o arquivo .json salvo anteriormente. O PDF e o Word não restauram os registros: para baixá-los, use “Concluir” ou a aba Folha oficial.`,
   ],
   [
-    "Onde ficam meus dados?",
-    "Neste navegador. Nada é enviado a um servidor. Use “Salvar cópia” para baixar o arquivo .json; limpar os dados do navegador pode apagar seus registros. Guarde a cópia em local seguro.",
+    "Onde ficam meus dados? Preciso de login?",
+    "Não precisa de login: a folha fica neste navegador e nenhum servidor guarda suas atividades. Use “Salvar cópia” para baixar o arquivo .json; limpar os dados do navegador pode apagar seus registros. Guarde a cópia em local seguro.",
+  ],
+  [
+    "Para que serve entrar com Google?",
+    `É opcional. Com a conta Google, cada mês é salvo sozinho como um arquivo .json na pasta “${PROGRAM.drive.folderName}” do seu próprio Drive, e a folha em Word (.docx) também, quando você usa “Salvar folha no Drive” na Folha oficial. O app só enxerga os arquivos que ele mesmo criou (permissão drive.file): nada mais do seu Drive.`,
+  ],
+  [
+    "Como abro minha folha em outro aparelho?",
+    "Se você entrou com Google: no outro aparelho, abra o site, use “Trazer minhas folhas do Drive” na tela de entrada e entre com a mesma conta. Sem Google: use “Salvar cópia” num aparelho e “Restaurar cópia” no outro. Se o mesmo mês mudar nos dois aparelhos, o app pergunta qual versão fica e guarda a outra no Drive.",
+  ],
+  [
+    "Como saio do Google ou tiro o acesso do app?",
+    `No menu com seu nome, use “Sair do Google”: a folha continua neste navegador e o app pede ao Google o fim do acesso. Para conferir ou remover o acesso a qualquer momento, vá em ${PROGRAM.drive.revokeUrl}. Os arquivos da pasta “${PROGRAM.drive.folderName}” continuam no seu Drive até você apagá-los.`,
   ],
   [
     "Perdi a cópia. Posso continuar?",
-    "Se usou este navegador, abra seu perfil em “Continuar”: os meses anteriores continuam locais. Em outro aparelho ou após limpar os dados, você pode criar uma folha para o novo mês; os registros antigos dependem da cópia ou do navegador original. Não há sincronização automática.",
+    "Se usou este navegador, abra seu perfil em “Continuar”: os meses anteriores continuam locais. Se entrou com Google, traga as folhas do Drive. Sem isso, em outro aparelho ou após limpar os dados, você pode criar uma folha para o novo mês; os registros antigos dependem da cópia ou do navegador original.",
+  ],
+  [
+    "Este app é oficial?",
+    `Não. É uma ferramenta auxiliar feita por participantes do ${PROGRAM.acronym} ${PROGRAM.campus} para preencher a folha no modelo do programa. A entrega da folha assinada segue o procedimento do programa e da coordenação do seu GAT.`,
   ],
   [
     "Como a carga horária (CH) é calculada?",

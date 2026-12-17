@@ -18,6 +18,36 @@ export function relativeTime(iso: string | undefined, now: number) {
 
 export type SyncStatusProps = Pick<DriveSync, "status" | "pending" | "lastSynced" | "error" | "flush">;
 
+/** Texto curto do estado da cópia no Drive (barra e menu do participante). */
+export function syncStatusText(sync: Pick<DriveSync, "status" | "pending" | "lastSynced">, now: number): string {
+  const { status, pending, lastSynced } = sync;
+  if (status === "reauth") return "Cópia no Drive parada";
+  const saved = lastSynced
+    ? `Salvo no Drive · ${relativeTime(lastSynced, now)}`
+    : `Drive conectado (${PROGRAM.drive.folderName})`;
+  switch (status) {
+    case "syncing":
+      return "Enviando para o Drive…";
+    case "pending":
+      return pending ? "Alterações aguardando envio" : "Enviando para o Drive…";
+    case "offline":
+      return pending
+        ? `Sem conexão · ${pending} ${pending === 1 ? "mês vai" : "meses vão"} quando voltar`
+        : "Sem conexão";
+    case "error":
+      return "Falha na cópia do Drive";
+    default:
+      return saved;
+  }
+}
+
+const ICONS: Record<string, ReactNode> = {
+  syncing: <CloudUpload size={17} aria-hidden="true" />,
+  pending: <CloudUpload size={17} aria-hidden="true" />,
+  offline: <CloudOff size={17} aria-hidden="true" />,
+  error: <CloudAlert size={17} aria-hidden="true" />,
+};
+
 /**
  * Estado da cópia no Drive, ao lado de "Salvar cópia". Só aparece com o perfil
  * vinculado a uma conta Google; o .json continua disponível como antes.
@@ -28,39 +58,21 @@ export function SyncStatus({ sync }: { sync: SyncStatusProps }) {
     const id = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(id);
   }, []);
-  const { status, pending, lastSynced } = sync;
+  const { status } = sync;
 
   if (status === "reauth")
     return (
       <span className="sync-status" data-state="reauth" role="status">
         <CloudAlert size={17} aria-hidden="true" />
-        <span>Cópia no Drive parada</span>
+        <span>{syncStatusText(sync, now)}</span>
         <a className="sync-action" href={GOOGLE_LOGIN_URL}>
           Entrar de novo
         </a>
       </span>
     );
 
-  const saved = lastSynced
-    ? `Salvo no Drive · ${relativeTime(lastSynced, now)}`
-    : `Drive conectado (${PROGRAM.drive.folderName})`;
-  const labels: Record<string, { icon: ReactNode; text: string }> = {
-    syncing: { icon: <CloudUpload size={17} aria-hidden="true" />, text: "Enviando para o Drive…" },
-    pending: {
-      icon: <CloudUpload size={17} aria-hidden="true" />,
-      text: pending ? "Alterações aguardando envio" : "Enviando para o Drive…",
-    },
-    offline: {
-      icon: <CloudOff size={17} aria-hidden="true" />,
-      text: pending
-        ? `Sem conexão · ${pending} ${pending === 1 ? "mês vai" : "meses vão"} quando voltar`
-        : "Sem conexão",
-    },
-    error: { icon: <CloudAlert size={17} aria-hidden="true" />, text: "Falha na cópia do Drive" },
-    saved: { icon: <CloudCheck size={17} aria-hidden="true" />, text: saved },
-    idle: { icon: <CloudCheck size={17} aria-hidden="true" />, text: saved },
-  };
-  const { icon, text } = labels[status] ?? labels.idle;
+  const icon = ICONS[status] ?? <CloudCheck size={17} aria-hidden="true" />;
+  const text = syncStatusText(sync, now);
   return (
     <span
       className="sync-status"

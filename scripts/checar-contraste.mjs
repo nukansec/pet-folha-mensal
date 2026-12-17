@@ -105,6 +105,7 @@ const pairs = [
   ["Badge de alerta (10 %)", "warning", (t) => mix(t.warning, 10, t.surface), TEXT],
   ["Perigo sobre cartão", "danger", "surface", TEXT],
   ["Perigo sobre a página", "danger", "background", TEXT],
+  ["Perigo sobre hover (Sair no menu)", "danger", "surface-hover", TEXT],
   ["Badge de perigo (10 %)", "danger", (t) => mix(t.danger, 10, t.surface), TEXT],
   ["Botão destrutivo: texto", "on-danger", "danger-fill", TEXT],
   ["Botão destrutivo em hover", "on-danger", "danger-fill-strong", TEXT],

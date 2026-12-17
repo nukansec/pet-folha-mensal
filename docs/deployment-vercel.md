@@ -59,6 +59,14 @@ Google e o app funciona igual. Decisão e desenho:
    `.../auth/userinfo.profile` e `.../auth/drive.file`. Enquanto estiver em
    **Teste**, só os usuários de teste cadastrados entram e o refresh token vence
    em 7 dias; para uso real, publique (**Em produção**).
+
+   **Publicar para todos os membros do PET-SD:** em **Público-alvo**, use
+   **Publicar app**. Os escopos pedidos não são sensíveis (`drive.file` é o
+   escopo de Drive recomendado pelo Google), então o app não passa pela
+   verificação de escopos (o Google pode pedir a verificação da marca se você
+   quiser exibir o logotipo na tela de consentimento). Antes de
+   publicar, confira que `/privacidade` está no ar e que o e-mail de contato da
+   política (`PROGRAM.links.privacyContact`) é o mesmo informado no Google.
 4. **Credenciais → Criar credenciais → ID do cliente OAuth**, tipo
    **Aplicativo da Web**. Em **URIs de redirecionamento autorizados**:
    - `https://pet-sd-folha-mensal.vercel.app/api/google/callback` (produção);
