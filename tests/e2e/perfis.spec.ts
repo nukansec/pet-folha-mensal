@@ -28,7 +28,14 @@ test.describe("menu do participante", () => {
     await expect(button).toHaveAttribute("aria-expanded", "true");
     const items = page.getByRole("menu", { name: "Menu do participante" }).getByRole("menuitem");
     // O servidor de teste tem as variáveis fictícias do Google: o menu oferece o login (opcional).
-    await expect(items).toHaveText(["Editar identificação", "Trocar participante", "Salvar cópia", "Entrar com Google", "Sair"]);
+    await expect(items).toHaveText([
+      "Editar identificação",
+      "Trocar participante",
+      "Salvar cópia",
+      "Restaurar cópia",
+      "Entrar com Google",
+      "Sair",
+    ]);
     await expect(items.first()).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(items.nth(1)).toBeFocused();

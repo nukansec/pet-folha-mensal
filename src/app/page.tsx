@@ -78,6 +78,7 @@ import {
   isDateAllowed,
 } from "@/lib/pet-calculator";
 import { Navbar } from "@/components/Navbar";
+import type { ParticipantMenuGoogle } from "@/components/ParticipantMenu";
 import { ProfileModal } from "@/components/ProfileModal";
 import { AdminModal } from "@/components/AdminModal";
 import { StatsGrid } from "@/components/StatsGrid";
@@ -95,7 +96,7 @@ import { FeedbackModal } from "@/components/FeedbackModal";
 import { SiteFooter } from "@/components/SiteFooter";
 import { HelpModal } from "@/components/Help";
 import { GoogleAccess } from "@/components/GoogleAccess";
-import { SyncStatus } from "@/components/SyncStatus";
+import { SyncStatus, syncStatusText } from "@/components/SyncStatus";
 import { SyncConflictModal } from "@/components/SyncConflictModal";
 import { ActionMenu } from "@/components/ActionMenu";
 import {
@@ -1297,12 +1298,23 @@ export default function Home() {
   const totalMinutes = sumActivityMinutes(activities);
   const monthLabel = getMonthYearLabel(monthKey);
 
-  // Conta Google no menu do participante (só com o login configurado no servidor).
-  const accountItems = !googleSession?.configured
-    ? []
+  // Seção Google Drive do menu do participante (só com o login configurado no servidor).
+  const googleMenu: ParticipantMenuGoogle | undefined = !googleSession?.configured
+    ? undefined
     : !googleSub
-      ? [{ label: "Entrar com Google", icon: <LogIn size={18} aria-hidden="true" />, action: startGoogleLogin }]
-      : [
+      ? {
+          hint: `Guarde a folha na pasta ${PROGRAM.drive.folderName} do seu Drive e abra em outro aparelho.`,
+          items: [{ label: "Entrar com Google", icon: <LogIn size={18} aria-hidden="true" />, action: startGoogleLogin }],
+        }
+      : {
+          account: {
+            email: googleSession.email,
+            name: googleSession.name,
+            status: driveLinked
+              ? (now: number) => syncStatusText(sync, now)
+              : () => "Cópia no Drive desativada para este participante",
+          },
+          items: [
           driveLinked
             ? {
                 label: "Abrir pasta no Drive",
@@ -1319,7 +1331,8 @@ export default function Home() {
             icon: <LogOut size={18} aria-hidden="true" />,
             action: () => void handleGoogleLogout(),
           },
-        ];
+          ],
+        };
   const conflictActivities = sync.conflict
     ? getActivitiesForMonth(activeUser.id, sync.conflict.monthKey)
     : [];
@@ -1348,7 +1361,7 @@ export default function Home() {
           onSwitchParticipant={() => void leaveSession("switch")}
           onSignOut={() => void leaveSession("exit")}
           syncStatus={driveLinked ? <SyncStatus sync={sync} /> : undefined}
-          accountItems={accountItems}
+          google={googleMenu}
         />
 
         <main id="conteudo" className="workspace-main" data-tab={activeTab}>

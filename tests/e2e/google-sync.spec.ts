@@ -201,7 +201,76 @@ test("sem as variáveis do Google, nada de login aparece e a folha segue local",
   await expect(page.getByRole("heading", { name: "Minha frequência" })).toBeVisible();
   await menu(page).click();
   await expect(page.getByRole("menuitem", { name: "Entrar com Google" })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Google Drive" })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Meus dados" })).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Drive" })).toHaveCount(0);
+});
+
+/** O menu aberto cabe na tela: sem rolagem lateral e com alvos de toque de 44 px. */
+async function expectMenuFits(page: Page) {
+  const problems = await page.evaluate(() => {
+    const out: string[] = [];
+    const scroller = document.scrollingElement!;
+    if (scroller.scrollWidth > scroller.clientWidth + 1) out.push(`rolagem lateral ${scroller.scrollWidth}`);
+    const vw = document.documentElement.clientWidth;
+    const list = document.querySelector('[role="menu"]')!.getBoundingClientRect();
+    if (list.left < 0 || list.right > vw + 1) out.push(`menu fora da tela ${list.left}–${list.right}`);
+    for (const item of document.querySelectorAll('[role="menu"] [role="menuitem"]')) {
+      const r = item.getBoundingClientRect();
+      if (r.height < 43.5) out.push(`alvo ${Math.round(r.height)} px: ${item.textContent}`);
+    }
+    return out;
+  });
+  expect(problems).toEqual([]);
+}
+
+test("menu em seções: desconectado oferece o login com o benefício", async ({ page }) => {
+  await seed(page, localProfile());
+  await mockGoogle(page, new FakeDrive(), { authenticated: false });
+  await page.goto("/");
+  await menu(page).click();
+  const list = page.getByRole("menu", { name: "Menu do participante" });
+  await expect(list.getByRole("group", { name: "Identidade" }).getByRole("menuitem")).toHaveText([
+    "Editar identificação",
+    "Trocar participante",
+  ]);
+  await expect(list.getByRole("group", { name: "Meus dados" }).getByRole("menuitem")).toHaveText([
+    "Salvar cópia",
+    "Restaurar cópia",
+  ]);
+  const google = list.getByRole("group", { name: "Google Drive" });
+  await expect(google).toContainText("Guarde a folha na pasta PET Folha do seu Drive e abra em outro aparelho.");
+  await expect(google.getByRole("menuitem")).toHaveText(["Entrar com Google"]);
+  // Sair fica sozinho no fim, fora das seções.
+  await expect(list.getByRole("menuitem").last()).toHaveText("Sair");
+  await expect(list.getByRole("group").getByRole("menuitem", { name: "Sair", exact: true })).toHaveCount(0);
+  await expect(list.getByRole("separator")).toHaveCount(3);
+  await expectMenuFits(page);
+
+  // Restaurar cópia pelo menu abre o seletor de arquivo .json.
+  const chooser = page.waitForEvent("filechooser");
+  await list.getByRole("menuitem", { name: "Restaurar cópia" }).click();
+  expect((await chooser).isMultiple()).toBe(false);
+});
+
+test("menu em seções: conectado mostra a conta, o estado da cópia e Sair do Google", async ({ page }) => {
+  const drive = new FakeDrive();
+  await seed(page, { ...localProfile(), ...linked() });
+  await mockGoogle(page, drive, { authenticated: true });
+  await page.goto("/");
+  await expect.poll(() => drive.byKind("month").length, { timeout: 10_000 }).toBe(1);
+  await expect(page.getByRole("status").filter({ hasText: "Salvo no Drive" }).first()).toBeVisible();
+  await menu(page).click();
+  const google = page.getByRole("menu", { name: "Menu do participante" }).getByRole("group", { name: "Google Drive" });
+  await expect(google).toContainText(sessionUser.email);
+  await expect(google).toContainText("Salvo no Drive");
+  await expect(google.getByRole("menuitem")).toHaveText(["Abrir pasta no Drive", "Sair do Google"]);
+  await expect(page.getByRole("menuitem", { name: "Entrar com Google" })).toHaveCount(0);
+  await expectMenuFits(page);
+  await page.keyboard.press("End");
+  await expect(page.getByRole("menuitem", { name: "Sair", exact: true })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(google.getByRole("menuitem", { name: "Sair do Google" })).toBeFocused();
 });
 
 test("entrar com Google pelo menu vincula o perfil e envia o mês à pasta", async ({ page }) => {

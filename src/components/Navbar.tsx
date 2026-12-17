@@ -15,7 +15,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { Brand } from "./Brand";
-import { ParticipantMenu, type ParticipantMenuItem } from "./ParticipantMenu";
+import { ParticipantMenu, type ParticipantMenuGoogle } from "./ParticipantMenu";
 
 interface NavbarProps {
   user: UserProfile;
@@ -33,8 +33,8 @@ interface NavbarProps {
   onSignOut: () => void;
   /** Estado da cópia no Drive (só com o perfil vinculado a uma conta Google). */
   syncStatus?: ReactNode;
-  /** Itens da conta Google no menu do participante. */
-  accountItems?: ParticipantMenuItem[];
+  /** Seção Google Drive do menu do participante (ausente sem login configurado). */
+  google?: ParticipantMenuGoogle;
 }
 
 export function Navbar({
@@ -51,7 +51,7 @@ export function Navbar({
   onSwitchParticipant,
   onSignOut,
   syncStatus,
-  accountItems,
+  google,
 }: NavbarProps) {
   const { theme, toggleTheme } = useTheme();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -69,8 +69,9 @@ export function Navbar({
           onEditProfile={onOpenProfileModal}
           onSwitchParticipant={onSwitchParticipant}
           onSaveCopy={onExportBackup}
+          onRestoreCopy={() => fileRef.current?.click()}
           onSignOut={onSignOut}
-          extraItems={accountItems}
+          google={google}
         />
         <div className="workspace-tools">
           <button
