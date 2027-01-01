@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import Script from "next/script";
 import "./globals.css";
 import "./design-pet-sd.css";
 import "./mobile.css";
@@ -46,6 +45,7 @@ export const metadata: Metadata = {
 };
 
 import { DialogProvider } from "@/context/DialogContext";
+import { UpdateNotice } from "@/components/UpdateNotice";
 import { Analytics } from "@vercel/analytics/next";
 
 export default function RootLayout({
@@ -56,9 +56,11 @@ export default function RootLayout({
   return (
     <html lang="pt-BR" data-theme="light" suppressHydrationWarning>
       <head>
-        <Script
+        {/* <script> comum: roda durante a leitura do <head>, antes da primeira
+            pintura. O next/script "beforeInteractive" podia rodar depois e
+            piscar o tema claro para quem usa o escuro. */}
+        <script
           id="pet-theme-init"
-          strategy="beforeInteractive"
           dangerouslySetInnerHTML={{
             __html: `
               (function() {
@@ -77,6 +79,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-screen antialiased">
         <DialogProvider>{children}</DialogProvider>
+        <UpdateNotice />
         {/* O script /_vercel/insights/script.js só existe na Vercel; fora dela
             (servidor local, CI) o pedido dá 404. VERCEL=1 vem do build da
             Vercel; esta página é pré-renderizada, então vale o valor do build. */}

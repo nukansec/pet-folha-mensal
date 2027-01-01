@@ -11,6 +11,9 @@ const googleTestEnv = {
   GOOGLE_REDIRECT_ORIGIN: "http://127.0.0.1:5013",
 };
 
+// Versão fictícia do site, para testar o aviso de versão nova (UpdateNotice).
+const versionTestEnv = { VERCEL_GIT_COMMIT_SHA: "versao-e2e" };
+
 export default defineConfig({
   testDir: "./tests/e2e",
   fullyParallel: false,
@@ -40,7 +43,7 @@ export default defineConfig({
       "node node_modules/next/dist/bin/next dev --webpack --hostname 127.0.0.1 -p 5013",
     url: "http://127.0.0.1:5013",
     reuseExistingServer: !process.env.CI,
-    env: googleTestEnv,
+    env: { ...googleTestEnv, ...versionTestEnv },
     timeout: 120_000,
   },
 });
