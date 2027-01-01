@@ -37,6 +37,9 @@ openssl rand -hex 32                                    # ADMIN_SESSION_SECRET
 - Para desenvolvimento local, copie `.env.example` para `.env.local` e preencha;
   `.env*` está no `.gitignore`.
 - As variáveis do login com Google estão na seção 3.
+- O aviso de versão nova usa `VERCEL_GIT_COMMIT_SHA`, que a Vercel preenche
+  quando as variáveis de sistema estão expostas ao projeto. Sem ela, a versão
+  vale `dev` e o aviso não aparece.
 
 ## 3. Login com Google
 
