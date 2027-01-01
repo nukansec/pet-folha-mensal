@@ -24,10 +24,13 @@ export async function createMonthBackup(user: UserProfile, monthKey: string): Pr
  * Confere e grava uma cópia de mês neste navegador. Só aceita cópia de um mês
  * (não a 1.4 do perfil inteiro) e, com expectedProfileId, só do perfil
  * vinculado: um arquivo trocado no Drive não sobrescreve outro participante.
+ * canWrite é conferido logo antes de gravar: decodificar comprovantes demora, e
+ * a pessoa pode editar o mês nesse meio-tempo.
  */
 export async function applyMonthBackup(
   json: string,
   expected: { profileId?: string; monthKey?: string } = {},
+  canWrite?: () => boolean,
 ): Promise<RestoreResult> {
   const preview = inspectUserData(json);
   if (!preview.success || !preview.user || !preview.monthKey) return preview;
@@ -38,12 +41,13 @@ export async function applyMonthBackup(
   )
     return restoreFailure("INVALID_BACKUP");
   const month = preview.months[0];
-  if (!month.attachmentData) return applyUserData(preview);
+  if (!month.attachmentData)
+    return canWrite && !canWrite() ? restoreFailure("STORAGE_FAILED") : applyUserData(preview);
   let attachments;
   try {
     attachments = await decodeAttachments(month.attachmentData);
   } catch {
     return restoreFailure("INVALID_BACKUP");
   }
-  return restoreWithAttachments(preview, { [month.monthKey]: attachments });
+  return restoreWithAttachments(preview, { [month.monthKey]: attachments }, canWrite);
 }

@@ -376,10 +376,14 @@ export async function pushMonth(sub: string, user: UserProfile, monthKey: string
 /** Baixa um mês do Drive e grava neste navegador, se ele não mudou aqui nesse meio-tempo. */
 export async function pullMonth(sub: string, remote: RemoteMonth, force = false): Promise<RestoreResult & { skipped?: boolean }> {
   const json = await drive(`/files/${encodeURIComponent(remote.fileId)}?alt=media`).then((r) => r.text());
-  // Uma edição feita durante o download vence: vira conflito na próxima rodada.
-  if (!force && account(sub).months[remote.monthKey]?.dirty)
-    return { success: false, code: "STORAGE_FAILED", skipped: true };
-  const result = await applyMonthBackup(json, { profileId: remote.profileId, monthKey: remote.monthKey });
+  // Uma edição feita durante o download ou a leitura da cópia vence: vira conflito.
+  const editedHere = () => !force && Boolean(account(sub).months[remote.monthKey]?.dirty);
+  const result = await applyMonthBackup(
+    json,
+    { profileId: remote.profileId, monthKey: remote.monthKey },
+    () => !editedHere(),
+  );
+  if (!result.success && editedHere()) return { ...result, skipped: true };
   if (result.success)
     setMonth(sub, remote.monthKey, {
       fileId: remote.fileId,
