@@ -2092,6 +2092,34 @@ test("cópia no Drive: arquivo de outro perfil, duplicado ou sem vínculo não s
   assert.equal((await monthBackup.applyMonthBackup(monthJson(driveUser, "2026-10", []), { monthKey: "2026-11" })).success, false);
 });
 
+test("cópia no Drive: edição feita durante a leitura da cópia não é sobrescrita", async () => {
+  isolatedStorage();
+  storage.saveProfiles([driveUser]);
+  storage.saveActivitiesForMonth(driveUser.id, "2026-11", [sampleActivity]);
+  const json = monthJson(driveUser, "2026-11", []);
+  const expected = { profileId: driveUser.id, monthKey: "2026-11" };
+  assert.equal((await monthBackup.applyMonthBackup(json, expected, () => false)).success, false);
+  assert.equal(storage.getActivitiesForMonth(driveUser.id, "2026-11").length, 1, "registro local preservado");
+  assert.equal((await monthBackup.applyMonthBackup(json, expected, () => true)).success, true);
+  assert.equal(storage.getActivitiesForMonth(driveUser.id, "2026-11").length, 0);
+});
+
+test("outra aba: só o evento do mês aberto (ou a limpeza total) relê as atividades", () => {
+  const key = "pet_folha_activities_v3_perfil_2026-11";
+  assert.equal(storage.changesActivities(key, "perfil", "2026-11"), true);
+  assert.equal(storage.changesActivities(null, "perfil", "2026-11"), true);
+  assert.equal(storage.changesActivities(key, "perfil", "2026-10"), false);
+  assert.equal(storage.changesActivities(key, "outro", "2026-11"), false);
+});
+
+test("editar um GAT não altera a lista padrão em memória", () => {
+  isolatedStorage();
+  const before = structuredClone(DEFAULT_GATS);
+  storage.updateGatInfo("01", { ...DEFAULT_GATS["01"], number: "99", name: "GAT fictício" });
+  assert.deepEqual(DEFAULT_GATS, before);
+  assert.equal(storage.getStoredGats()["99"].name, "GAT fictício");
+});
+
 test("cópia no Drive: sessão expirada pede novo login e o token fica só em memória", async () => {
   isolatedStorage();
   googleSession.forgetAccessToken();

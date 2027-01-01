@@ -3,7 +3,7 @@
 // Liga a página à cópia no Drive: envia os meses alterados alguns segundos
 // depois de cada mudança, traz os mais novos ao abrir e ao voltar para a aba e
 // abre o conflito quando o mesmo mês mudou aqui e em outro aparelho.
-// Base: src/lib/use-drive-sync.ts do projeto original (commit 87a38e7).
+// Base: src/lib/use-drive-sync.ts do projeto original (commits 87a38e7 e c7630a7).
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { UserProfile } from "@/types";
 import { GoogleAuthError } from "./google-session";
@@ -136,6 +136,11 @@ export function useDriveSync({ enabled, sub, user, onRemoteApplied }: Options) {
     } finally {
       running.current = false;
       refreshCounts();
+      // Uma edição feita durante a consulta pediu um envio que não pôde começar.
+      if (again.current) {
+        again.current = false;
+        timer.current = setTimeout(() => void flushRef.current(), 500);
+      }
     }
   }, [active, sub, fail, refreshCounts]);
 

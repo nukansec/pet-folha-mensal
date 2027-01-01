@@ -767,9 +767,10 @@ test("cópias com comprovantes levam os originais e a restauração reverte falh
 test("novidades mostram data de publicação nos dois temas", async ({ page }, testInfo) => {
   await page.goto("/");
   const section = page.getByRole("region", { name: "Novidades do site" });
-  await expect(section.getByRole("heading", { name: "Cópia opcional no Google Drive" })).toBeVisible();
-  await expect(section.getByText("Última atualização", { exact: false })).toContainText("16 de dezembro de 2026");
+  await expect(section.getByRole("heading", { name: "Mais segurança com duas abas e com o Drive" })).toBeVisible();
+  await expect(section.getByText("Última atualização", { exact: false })).toContainText("1 de janeiro de 2027");
   await section.getByText("Ver histórico de atualizações", { exact: true }).click();
+  await expect(section.getByRole("heading", { name: "Cópia opcional no Google Drive" })).toBeVisible();
   await expect(section.getByRole("heading", { name: "Concluir confere a CH e meta síncrona na visão Semanal" })).toBeVisible();
   await expect(section.getByRole("heading", { name: "Meta síncrona e preenchimento pelo histórico" })).toBeVisible();
   await expect(section.getByRole("heading", { name: "Datas livres, folha em Word e assinatura gov.br" })).toBeVisible();
@@ -939,6 +940,8 @@ test("preenchimento rápido vem do histórico: sem modelos padrão; escolher pre
 
 test("cartões .pdf e .json: mesma altura lado a lado, altura própria empilhados", async ({ page }, testInfo) => {
   await page.goto("/");
+  // evaluateAll não espera: a entrada só monta depois de ler o navegador.
+  await expect(page.locator(".file-guide-item")).toHaveCount(2);
   const cards = await page.locator(".file-guide-item").evaluateAll((elements) =>
     elements.map((element) => {
       const box = element.getBoundingClientRect();
@@ -1158,4 +1161,71 @@ test("comprovação fotográfica desligada: sem seção na folha e impressão s�
   });
   await page.getByRole("button", { name: "Imprimir", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-print-proofs", "0");
+});
+
+test("duas abas abertas: a edição de uma não apaga a da outra", async ({ page, context }) => {
+  const key = `pet_folha_activities_v3_${user.id}_2026-11`;
+  const november = { ...activity, id: "aba-0", date: "2026-11-02", description: "Registro que já existia" };
+  await page.addInitScript(
+    ({ user, november, keys, key }) => {
+      if (localStorage.getItem(keys.profiles)) return;
+      localStorage.setItem(keys.profiles, JSON.stringify([user]));
+      localStorage.setItem(keys.active, user.id);
+      localStorage.setItem(key, JSON.stringify([november]));
+    },
+    { user, november, keys, key },
+  );
+  await page.goto("/");
+  await expect(page.getByText("Registro que já existia").filter({ visible: true }).first()).toBeVisible();
+  const other = await context.newPage();
+  await other.clock.install({ time: new Date("2026-11-02T15:00:00Z") });
+  await other.goto("/");
+  await expect(other.getByText("Registro que já existia").filter({ visible: true }).first()).toBeVisible();
+
+  const launch = async (tab: Page, description: string) => {
+    await tab.getByLabel("Data", { exact: true }).fill("2026-11-02");
+    await tab.getByLabel("Início", { exact: true }).fill("13:30");
+    await tab.getByLabel("Fim", { exact: true }).fill("14:30");
+    await tab.getByLabel("Atividade desenvolvida", { exact: true }).fill(description);
+    await tab.getByRole("button", { name: "Adicionar atividade", exact: true }).click();
+  };
+  const stored = () =>
+    page.evaluate((k) => (JSON.parse(localStorage.getItem(k) ?? "[]") as { description: string }[]).map((a) => a.description).sort(), key);
+  await launch(other, "Lançada na segunda aba");
+  await expect.poll(stored).toEqual(["Lançada na segunda aba", "Registro que já existia"]);
+  // Sem recarregar, a primeira aba passa a mostrar o registro novo e não o sobrescreve.
+  await expect(page.getByText("Lançada na segunda aba").filter({ visible: true }).first()).toBeVisible();
+  await launch(page, "Lançada na primeira aba");
+  await expect.poll(stored).toEqual(["Lançada na primeira aba", "Lançada na segunda aba", "Registro que já existia"]);
+});
+
+test("aviso de versão nova: aparece só quando o site mudou e não recarrega sozinho", async ({ page }) => {
+  let version = "versao-e2e";
+  await page.route("**/api/version", (route) => route.fulfill({ json: { version } }));
+  await create(page);
+  const notice = page.getByText("Há uma versão nova do site.");
+  const first = page.waitForResponse("**/api/version");
+  await page.clock.runFor(16_000);
+  await first;
+  await expect(notice).toHaveCount(0);
+
+  version = "versao-seguinte";
+  const second = page.waitForResponse("**/api/version");
+  await page.clock.runFor(31 * 60_000);
+  await second;
+  await expect(notice).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  for (const name of ["Agora não", "Atualizar"]) {
+    const box = (await page.getByRole("button", { name, exact: true }).boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(43.5);
+    expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  }
+  await page.getByRole("button", { name: "Agora não", exact: true }).click();
+  await expect(notice).toHaveCount(0);
+});
+
+test("/api/version informa a versão no ar, sem cache", async ({ request }) => {
+  const response = await request.get("/api/version");
+  expect(await response.json()).toEqual({ version: "versao-e2e" });
+  expect(response.headers()["cache-control"]).toContain("no-store");
 });

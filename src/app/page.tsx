@@ -9,6 +9,7 @@ import {
 } from "@/types";
 import { PROGRAM } from "@/config/program";
 import {
+  changesActivities,
   getStoredProfiles,
   getProfilesForAccess,
   getActiveProfile,
@@ -192,6 +193,16 @@ export default function Home() {
   } | null>(null);
 
   const activeProfileId = activeUser?.id;
+  // Outra aba gravou este mês: relê, para a próxima edição daqui não sobrescrever a de lá.
+  useEffect(() => {
+    if (!activeProfileId) return;
+    const onStorage = (event: StorageEvent) => {
+      if (changesActivities(event.key, activeProfileId, monthKey))
+        setActivities(getActivitiesForMonth(activeProfileId, monthKey));
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [activeProfileId, monthKey]);
   useEffect(() => () => clearPrintAttachments.current?.(), [activeProfileId, monthKey, showBlankTemplate]);
 
   // Estados Dinâmicos de Configuração (GATs, Funções e Templates)
@@ -685,7 +696,9 @@ export default function Home() {
       return false;
     }
     const hours = calcPetHours(data.start, data.end);
-    const next = editingId
+    // Excluída em outra aba enquanto era editada aqui: volta como registro novo.
+    const stillThere = activities.some((activity) => activity.id === editingId);
+    const next = editingId && stillThere
       ? activities.map((activity) =>
           activity.id === editingId
             ? { ...activity, ...data, id: editingId, hours }

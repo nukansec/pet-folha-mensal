@@ -353,6 +353,38 @@ test("mês editado aqui e em outro aparelho abre o conflito e guarda a versão d
   await expect.poll(() => JSON.parse(drive.files.get(remote.id)!.content!).activities.length).toBe(2);
 });
 
+test("edição feita enquanto o app consulta o Drive é enviada logo depois", async ({ page }) => {
+  const drive = new FakeDrive();
+  await seed(page, { ...localProfile(), ...linked() });
+  await mockGoogle(page, drive, { authenticated: true });
+  await page.goto("/");
+  await expect(page.getByRole("status").filter({ hasText: "Salvo no Drive" }).first()).toBeVisible({ timeout: 10_000 });
+
+  // Voltar à aba depois de um minuto consulta o Drive; a resposta fica presa.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const isMonthList = (url: URL) => url.pathname === "/drive/v3/files" && (url.searchParams.get("q") ?? "").includes("'month'");
+  await page.route(isMonthList, async (route) => { await held; await route.fallback(); });
+  await page.clock.runFor(61_000);
+  const listing = page.waitForRequest((request) => isMonthList(new URL(request.url())));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await listing;
+
+  await page.getByRole("button", { name: /^Editar atividade:/ }).filter({ visible: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Editar atividade" });
+  await dialog.getByLabel("Descrição", { exact: true }).fill("Editada durante a consulta");
+  await dialog.getByRole("button", { name: "Salvar alterações" }).click();
+  await expect(dialog).toBeHidden();
+  await page.clock.runFor(4000);
+  release();
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(1000);
+      return JSON.parse(drive.byKind("month")[0].content!).activities[0].descricao;
+    }, { timeout: 10_000 })
+    .toBe("Editada durante a consulta");
+});
+
 test("salvar folha no Drive sobe o .docx e repete no mesmo arquivo", async ({ page }) => {
   const drive = new FakeDrive();
   await seed(page, { ...localProfile(), ...linked() });

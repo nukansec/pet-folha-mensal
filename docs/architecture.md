@@ -5,9 +5,10 @@
 Aplicação Next.js 16 (App Router) de página única, renderizada no cliente
 (`"use client"` em `src/app/page.tsx`). É **local-first**: não há banco de dados
 nem backend de registros. O navegador guarda tudo e a folha oficial é impressa
-pelo próprio navegador via CSS `@media print`. O servidor tem só duas funções:
-a sessão do painel local e as rotas `/api/google/*` do login com Google, usado
-pela cópia opcional no Drive da própria pessoa (ver seção 7).
+pelo próprio navegador via CSS `@media print`. O servidor tem só três funções:
+a sessão do painel local, as rotas `/api/google/*` do login com Google, usado
+pela cópia opcional no Drive da própria pessoa (ver seção 7), e `/api/version`,
+que informa o commit no ar para o aviso de versão nova (`UpdateNotice.tsx`).
 
 ```
 src/
@@ -96,6 +97,10 @@ pelos da ficha, preenche `local` e `descricao` com `""` e recalcula a CH. Não
 apaga as chaves `_v2` e não sobrescreve chaves `_v3` existentes, então um erro
 na migração não perde dados. Personalizações de GATs, perfis e modelos do
 programa anterior não são copiadas.
+
+**Várias abas.** Cada aba guarda as atividades do mês em memória. O evento
+`storage` avisa quando outra aba grava o mesmo mês, e a página relê a lista; sem
+isso, a próxima gravação sobrescreveria o que a outra aba lançou.
 
 **Cópia de segurança** (`exportUserData`/`inspectUserData`/`applyUserData`):
 JSON versão `1.3` com perfil, mês, atividades e, opcionalmente, comprovantes em

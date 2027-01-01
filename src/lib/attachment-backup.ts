@@ -21,12 +21,15 @@ import {
 export async function restoreWithAttachments(
   preview: RestoreResult,
   attachmentsByMonth: Record<string, Attachment[]>,
+  /** Conferido logo antes de gravar; false deixa este navegador como está. */
+  canWrite?: () => boolean,
 ): Promise<RestoreResult> {
   let result = restoreFailure("STORAGE_FAILED");
   let rollback: (() => boolean) | undefined;
   try {
     // A localStorage failure aborts IndexedDB. An IndexedDB abort rolls back localStorage.
     await replaceMonthsAttachments(preview.user!.id, attachmentsByMonth, () => {
+      if (canWrite && !canWrite()) throw new Error("Os registros mudaram durante a leitura da cópia.");
       result = applyUserData(preview, (undo) => { rollback = undo; });
       if (!result.success) throw new Error("Restauração interrompida.");
     });

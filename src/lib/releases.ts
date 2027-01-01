@@ -1,6 +1,15 @@
 // Dates are publication dates in São Paulo, not the build or the visitor's date.
 export const RELEASES = [
   {
+    date: "2027-01-01",
+    title: "Mais segurança com duas abas e com o Drive",
+    changes: [
+      "Com a folha aberta em duas abas, o que você lança em uma aparece na outra e nada é sobrescrito.",
+      "Uma edição feita enquanto o app consulta o Drive agora é enviada logo em seguida.",
+      "Quando o site for atualizado com a aba aberta, um aviso oferece Atualizar. Ele não recarrega a página sozinho.",
+    ],
+  },
+  {
     date: "2026-12-16",
     title: "Cópia opcional no Google Drive",
     changes: [

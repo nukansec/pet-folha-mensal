@@ -388,6 +388,11 @@ export function registerProfile(data: {
   return { success: true, user: newProfile };
 }
 
+/** O evento `storage` de outra aba mudou este mês? (key null: tudo foi limpo). */
+export function changesActivities(key: string | null, profileId: string, monthKey: string): boolean {
+  return key === null || key === `${ACTIVITIES_PREFIX}${profileId}_${monthKey}`;
+}
+
 /**
  * Chaves de atividades de um perfil: `${ACTIVITIES_PREFIX}<id>_<AAAA-MM>`.
  * Correspondência exata (id + "_" + mês): o id "ana" não pega "ana-2".
@@ -523,7 +528,8 @@ export function saveGats(gats: Record<string, GATInfo>): void {
 
 export function updateGatInfo(oldNumber: string, updatedGat: GATInfo): void {
   if (typeof window === "undefined") return;
-  const gats = getStoredGats();
+  // Cópia: sem nada salvo, getStoredGats devolve o próprio DEFAULT_GATS.
+  const gats = { ...getStoredGats() };
   if (oldNumber !== updatedGat.number) {
     delete gats[oldNumber];
   }

@@ -202,6 +202,20 @@ em branco ao lado foi exportado pelo Word a partir desse `.docx`.
   pedem anexos. Comprovantes já salvos continuam no IndexedDB e nas cópias
   `.json` e saem junto ao excluir o perfil. Os testes do recurso ficam pulados
   (com motivo) enquanto a chave estiver desligada; para religar, `true`.
+- **D22 — Mudanças do projeto original (01/01/2027).** `upstream/main` conferido
+  até `eb1eed2` (28/12/2026). Sem merge: regra de CH, folha, formato salvo e
+  visual são outros (ver [ADR 0001](adr/0001-config-central-do-programa.md)).
+  Portado à mão:
+  - de `c7630a7`: releitura do mês quando outra aba grava, envio da edição feita
+    durante a consulta ao Drive, conferência logo antes de gravar a cópia
+    baixada e `updateGatInfo` sem alterar a lista padrão em memória;
+  - de `a368265`: aviso de versão nova (`/api/version` e `UpdateNotice.tsx`);
+  - de `20324e7`: script do tema como `<script>` comum no `<head>`.
+
+  Não se aplica ao PET-SD: pré-preenchimento e conferência do Forms, vídeos
+  tutoriais, página inicial, ícones, fontes e abertura animada do Clima.
+  Em aberto, no `TASKS.md`: preencher falando, instalação na tela de início,
+  Next 16.5 e página de termos.
 - **Pendente — faixas semanais pelo prazo do programa.** Quando o prazo exato
   das atividades for confirmado, as faixas da visão Semanal passam a seguir o
   período da folha em vez do mês do calendário (ver ADR 0002: hoje a data é
